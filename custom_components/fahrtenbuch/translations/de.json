@@ -54,6 +54,15 @@
       },
       "due_reminders": {
         "name": "Fällige Erinnerungen"
+      },
+      "tank_level": {
+        "name": "Tankinhalt"
+      },
+      "adblue_level": {
+        "name": "AdBlue-Vorrat"
+      },
+      "adblue_range": {
+        "name": "AdBlue-Reichweite"
       }
     }
   }

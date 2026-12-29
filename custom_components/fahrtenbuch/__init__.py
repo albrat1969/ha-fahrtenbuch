@@ -21,6 +21,7 @@ from homeassistant.util import dt as dt_util
 
 from . import drive, web
 from .book import Book
+from .car import CarData
 from .const import CONF_ADMIN_ONLY, DOMAIN, PANEL_URL
 from .reminders import async_check
 from .trips import TripManager
@@ -61,17 +62,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: FahrtenbuchEntry) -> boo
     trips = TripManager(hass, book)
     entry.runtime_data = Runtime(book, trips)
     entry.async_on_unload(trips.stop)
+    car = CarData(hass, book)
+    entry.async_on_unload(car.stop)
 
     @callback
     def changed(table: str, items: dict) -> None:
         if table == "vehicles":
             trips.sync()
+            car.sync()
             registry = dr.async_get(hass)
             gone = {(DOMAIN, key) for key, rec in items.items() if rec is None}
             for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
                 if device.identifiers & gone:
                     registry.async_remove_device(device.id)
-        elif table == "entries":
+        if table in ("entries", "vehicles"):
             entry.async_create_task(hass, async_check(hass, book))
 
     entry.async_on_unload(book.async_listen(changed))

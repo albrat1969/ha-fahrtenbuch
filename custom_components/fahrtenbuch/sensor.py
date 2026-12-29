@@ -80,6 +80,19 @@ class BookSensorDescription(SensorEntityDescription):
     attributes: Callable[[Context], dict[str, Any]] | None = None
     unit: Callable[[str], str] | None = None
     reset: Callable[[datetime], datetime] | None = None
+    needed: Callable[[dict[str, Any]], bool] = lambda vehicle: True
+
+
+def _tank(tank: int, field: str) -> Callable[[Context], Any]:
+    def value(ctx: Context) -> Any:
+        state = calc.tank_state(ctx.entries, ctx.vehicle, tank)
+        return state[field] if state else None
+
+    return value
+
+
+def _has_adblue(vehicle: dict[str, Any]) -> bool:
+    return vehicle.get("fuel2") == calc.ADBLUE and bool(vehicle.get("tankSize2"))
 
 
 def _day_start(now: datetime) -> datetime:
@@ -141,6 +154,34 @@ SENSORS = (
         reset=lambda now: _day_start(now).replace(month=1, day=1),
     ),
     BookSensorDescription(
+        key="tank_level",
+        translation_key="tank_level",
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        value=_tank(1, "l"),
+        unit=lambda u: u,
+        needed=lambda vehicle: bool(vehicle.get("tankSize")),
+    ),
+    BookSensorDescription(
+        key="adblue_level",
+        translation_key="adblue_level",
+        native_unit_of_measurement="l",
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        value=_tank(2, "l"),
+        needed=_has_adblue,
+    ),
+    BookSensorDescription(
+        key="adblue_range",
+        translation_key="adblue_range",
+        device_class=SensorDeviceClass.DISTANCE,
+        native_unit_of_measurement=UnitOfLength.KILOMETERS,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        value=_tank(2, "range"),
+        needed=_has_adblue,
+    ),
+    BookSensorDescription(
         key="next_reminder",
         translation_key="next_reminder",
         value=_next,
@@ -162,17 +203,23 @@ async def async_setup_entry(
 ) -> None:
     """Sensoren für alle Fahrzeuge anlegen, auch für später hinzugefügte."""
     book = entry.runtime_data.book
-    known: set[str] = set()
+    known: set[tuple[str, str]] = set()
 
     @callback
     def sync(table: str = "vehicles", items: dict[str, Any] | None = None) -> None:
         if table != "vehicles":
             return
-        known.intersection_update(book.data["vehicles"])
-        new = set(book.data["vehicles"]) - known
-        known.update(new)
+        vehicles = book.data["vehicles"]
+        known.difference_update([item for item in known if item[0] not in vehicles])
+        new = [
+            (key, desc)
+            for key, rec in vehicles.items()
+            for desc in SENSORS
+            if (key, desc.key) not in known and desc.needed(rec)
+        ]
+        known.update((key, desc.key) for key, desc in new)
         if new:
-            async_add_entities(BookSensor(book, key, desc) for key in new for desc in SENSORS)
+            async_add_entities(BookSensor(book, key, desc) for key, desc in new)
 
     entry.async_on_unload(book.async_listen(sync))
     sync()

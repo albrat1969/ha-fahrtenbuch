@@ -21,6 +21,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.location import distance
 
 from .book import Book
+from .calc import live_odo
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -28,6 +29,7 @@ END_DELAY = 180  # Sekunden ohne Verbindung, bis eine Fahrt als beendet gilt
 MIN_KM = 0.3
 MIN_STEP = 50  # Meter; kleinere Sprünge sind Ungenauigkeit
 MAX_ACCURACY = 150
+ODO_WAIT = 1800  # Sekunden, in denen das Auto den Kilometerstand nachmelden darf
 
 
 def connected(state: State | None, device: str | None) -> bool | None:
@@ -56,6 +58,8 @@ class TripWatcher:
         self.device: str | None = rec.get("autoDevice")
         self.tracker: str | None = rec.get("autoTracker")
         self._ended: str | None = None
+        # Zuletzt beendete Fahrt: Kennung, Datensatz, km laut Standort, Zeitpunkt
+        self._last: tuple[str, dict[str, Any], float, float] | None = None
         self._cancel_end: CALLBACK_TYPE | None = None
         watched = [self.source] + ([self.tracker] if self.tracker else [])
         self._unsub = async_track_state_change_event(hass, watched, self._changed)
@@ -112,6 +116,7 @@ class TripWatcher:
 
     def _start(self) -> None:
         pos, name = self._place()
+        self._last = None
         self.book.async_write(
             "entries",
             {
@@ -126,6 +131,7 @@ class TripWatcher:
                     "auto": True,
                     "autoKm": 0,
                     "autoPos": pos,
+                    "odo0": self._odometer(),
                     "files": [],
                 }
             },
@@ -163,19 +169,45 @@ class TripWatcher:
             return
         drop = ("autoKm", "autoPos", "auto")
         done = {k: v for k, v in rec.items() if k not in drop}
-        self.book.async_write(
-            "entries",
-            {
-                key: done
-                | {
-                    "end": self._ended,
-                    "to": self._place()[1],
-                    "km": km,
-                    "open": False,
-                    "note": "Automatisch erkannt, Strecke aus dem Handystandort geschätzt",
-                }
-            },
-        )
+        done |= {
+            "end": self._ended,
+            "to": self._place()[1],
+            "km": km,
+            "open": False,
+            "note": "Automatisch erkannt, Strecke aus dem Handystandort geschätzt",
+        }
+        self.book.async_write("entries", {key: done})
+        self._last = (key, done, km, self.hass.loop.time())
+        self.refine()
+
+    def _odometer(self) -> int | None:
+        return round(live_odo(self.book.data["vehicles"].get(self.vehicle) or {})) or None
+
+    @callback
+    def refine(self) -> None:
+        """Strecke durch den Kilometerstand des Autos ersetzen, sobald er da ist."""
+        if self._last is None:
+            return
+        key, rec, km, ended = self._last
+        if (
+            self.hass.loop.time() - ended > ODO_WAIT
+            or self.book.data["entries"].get(key) != rec  # inzwischen von Hand geändert
+        ):
+            self._last = None
+            return
+        start, end = rec.get("odo0"), self._odometer()
+        if not start or not end or end <= start or end == rec.get("odo1"):
+            return
+        # Ein veralteter Stand zu Beginn würde eine viel zu lange Strecke ergeben
+        if self.tracker and not km - 2 <= end - start <= km * 1.6 + 3:
+            return
+        rec = rec | {
+            "odo1": end,
+            "km": end - start,
+            "note": "Automatisch erkannt, Strecke laut Kilometerstand des Autos",
+        }
+        self.book.async_write("entries", {key: rec})
+        self._last = (key, rec, km, ended)
 
 
 class TripManager:
@@ -201,6 +233,7 @@ class TripManager:
         for key, config in wanted.items():
             if key not in self._watchers:
                 self._watchers[key] = (config, TripWatcher(self.hass, self.book, key))
+            self._watchers[key][1].refine()
 
     @callback
     def stop(self) -> None:

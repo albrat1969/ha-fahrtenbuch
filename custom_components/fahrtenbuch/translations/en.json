@@ -54,6 +54,15 @@
       },
       "due_reminders": {
         "name": "Due reminders"
+      },
+      "tank_level": {
+        "name": "Tank level"
+      },
+      "adblue_level": {
+        "name": "AdBlue level"
+      },
+      "adblue_range": {
+        "name": "AdBlue range"
       }
     }
   }

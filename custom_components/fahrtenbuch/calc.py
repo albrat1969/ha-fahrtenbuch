@@ -11,6 +11,7 @@ type Record = dict[str, Any]
 
 
 ADBLUE = "AdBlue"
+ADBLUE_RATE = 0.15  # l/100 km, Annahme bis zwei Volltankungen eingetragen sind
 
 
 def num(value: Any) -> float:
@@ -48,9 +49,14 @@ def fixed_dates(rec: Record, until: str) -> Iterator[str]:
         yield day
 
 
+def live_odo(vehicle: Record) -> float:
+    """Kilometerstand aus dem Auto oder 0."""
+    return num((vehicle.get("live") or {}).get("odo")) if vehicle.get("odoEntity") else 0
+
+
 def last_odo(entries: Iterable[Record], vehicle: Record) -> float:
     """Höchster bekannter Kilometerstand."""
-    best = num(vehicle.get("odo"))
+    best = max(num(vehicle.get("odo")), live_odo(vehicle))
     for rec in entries:
         for field in ("odo0", "odo1") if rec.get("k") == "trip" else ("odo",):
             best = max(best, num(rec.get(field)))
@@ -91,6 +97,56 @@ def average(cons: list[dict[str, float]]) -> float | None:
     """Durchschnitt über alle gültigen Abschnitte."""
     km = sum(c["km"] for c in cons)
     return sum(c["l"] for c in cons) / km * 100 if km else None
+
+
+def tank_state(entries: list[Record], vehicle: Record, tank: int) -> Record | None:
+    """Inhalt und Reichweite eines Tanks, gemessen oder aus den Tankungen geschätzt."""
+    second = tank == 2
+    size = num(vehicle.get("tankSize2" if second else "tankSize"))
+    rate = average(consumption(entries, tank))
+    assumed = second and not rate and vehicle.get("fuel2") == ADBLUE
+    if assumed:
+        rate = ADBLUE_RATE
+    live = vehicle.get("live") or {}
+    measured = not second and vehicle.get("fuelEntity") and live.get("level") is not None
+    if not size:
+        return None
+    if measured:
+        level: float | None = num(live["level"]) / 100 * size
+    else:
+        if not rate:
+            return None
+        level, at = None, 0.0
+        for rec in sorted(
+            (
+                r
+                for r in entries
+                if r.get("k") == "fuel"
+                and (num(r.get("tank")) or 1) == tank
+                and num(r.get("odo")) > 0
+                and num(r.get("l")) > 0
+            ),
+            key=_key,
+        ):
+            if level is not None:
+                level = max(0, level - max(0, rec["odo"] - at) * rate / 100)
+            if rec.get("full"):
+                level = size
+            elif rec.get("missed"):
+                level = None
+            elif level is not None:
+                level = min(size, level + rec["l"])
+            at = rec["odo"]
+        if level is None:
+            return None
+        level = max(0, level - max(0, last_odo(entries, vehicle) - at) * rate / 100)
+    return {
+        "l": level,
+        "pct": level / size * 100,
+        "range": level / rate * 100 if rate else None,
+        "assumed": bool(assumed),
+        "measured": bool(measured),
+    }
 
 
 def costs(

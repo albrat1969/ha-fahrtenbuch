@@ -9,6 +9,7 @@ L.FUELS = ['Super 95', 'Super E10', 'Super Plus 98', 'Premium 100', 'Diesel', 'P
 // Wird extra getankt, gehört aber weder zum Verbrauch noch zum Spritpreis
 const AD = 'AdBlue';
 L.ADBLUE = AD;
+const AD_RATE = 0.15; // l/100 km, Annahme bis zwei Volltankungen eingetragen sind
 const FTYPE = { 110: 0, 119: 1, 112: 2, 113: 3, 114: 3, 201: 4, 202: 5, 209: 4, 211: 4, 217: 10, 218: 4, 219: 4, 305: 8, 401: 6, 501: 7, 502: 7, 503: 7, 601: 9, 602: 9 };
 const FBACK = [110, 119, 112, 113, 201, 202, 401, 501, 305, 601, 217];
 
@@ -73,6 +74,7 @@ L.average = (cons, tank, from = '', to = '9') => {
 L.odoPoints = (entries, vehicle) => {
   const pts = [];
   if (vehicle?.odo > 0) pts.push({ d: vehicle.since || '0000', odo: vehicle.odo });
+  if (vehicle?.odoEntity && vehicle.live?.odo > 0) pts.push({ d: vehicle.live.odoAt, odo: vehicle.live.odo });
   for (const e of entries) {
     if (e.k === 'trip') { if (e.odo0 > 0) pts.push({ d: e.d, odo: e.odo0 }); if (e.odo1 > 0) pts.push({ d: e.end || e.d, odo: e.odo1 }); }
     else if (e.odo > 0) pts.push({ d: e.d, odo: e.odo });
@@ -80,6 +82,29 @@ L.odoPoints = (entries, vehicle) => {
   return pts.sort(byDate);
 };
 L.lastOdo = (entries, vehicle) => L.odoPoints(entries, vehicle).reduce((m, p) => Math.max(m, p.odo), 0);
+// Inhalt und Reichweite eines Tanks, gemessen oder aus den Tankungen geschätzt
+L.tankState = (entries, v, tank) => {
+  const size = (tank === 2 ? v.tankSize2 : v.tankSize) || 0;
+  let rate = L.average(L.consumption(entries), tank);
+  const assumed = tank === 2 && !rate && v.fuel2 === AD;
+  if (assumed) rate = AD_RATE;
+  const measured = tank === 1 && !!v.fuelEntity && v.live?.level != null;
+  if (!size) return null;
+  let level = null;
+  if (measured) level = v.live.level / 100 * size;
+  else {
+    if (!rate) return null;
+    let at = 0;
+    for (const e of entries.filter(e => e.k === 'fuel' && (e.tank || 1) === tank && e.odo > 0 && e.l > 0).sort(byDate)) {
+      if (level != null) level = Math.max(0, level - Math.max(0, e.odo - at) * rate / 100);
+      if (e.full) level = size; else if (e.missed) level = null; else if (level != null) level = Math.min(size, level + e.l);
+      at = e.odo;
+    }
+    if (level == null) return null;
+    level = Math.max(0, level - Math.max(0, L.lastOdo(entries, v) - at) * rate / 100);
+  }
+  return { l: level, pct: level / size * 100, range: rate ? level / rate * 100 : null, assumed, measured };
+};
 L.kmIn = (pts, from = '', to = '9') => {
   const inside = pts.filter(p => p.d >= from && p.d <= to), before = pts.filter(p => p.d < from);
   if (!inside.length) return 0;
@@ -185,7 +210,7 @@ L.fromFuelio = text => {
   });
   const top = Object.entries(types).filter(([f]) => f !== AD).sort((a, b) => b[1] - a[1])[0]?.[0] || (/^2/.test(V.Tank1Type) ? 'Diesel' : /^4/.test(V.Tank1Type) ? 'Autogas (LPG)' : /^6/.test(V.Tank1Type) ? 'Strom' : 'Super 95');
   const t2 = types[AD] ? AD : V.TankCount === '2' ? (/^4/.test(V.Tank2Type) ? 'Autogas (LPG)' : /^5/.test(V.Tank2Type) ? 'Erdgas (CNG)' : 'Autogas (LPG)') : null;
-  out.vehicles[vid] = { name: V.Name || 'Fahrzeug', plate: V.Plate || null, make: V.Make || null, model: V.Model || null, year: n(V.Year), vin: V.VIN || null, fuel: top, fuel2: t2, tankSize: n(V.Tank1Capacity) || null, odo: null, since: null, note: [V.Description, V.Insurance].filter(Boolean).join(' · ') || null };
+  out.vehicles[vid] = { name: V.Name || 'Fahrzeug', plate: V.Plate || null, make: V.Make || null, model: V.Model || null, year: n(V.Year), vin: V.VIN || null, fuel: top, fuel2: t2, tankSize: n(V.Tank1Capacity) || null, tankSize2: t2 && n(V.Tank2Capacity) || null, odo: null, since: null, note: [V.Description, V.Insurance].filter(Boolean).join(' · ') || null };
   return out;
 };
 
@@ -193,7 +218,7 @@ L.toFuelio = (v, entries, fixed) => {
   const row = a => a.map(cell).join(',') + '\n', cons = L.consumption(entries), sp = d => (d || '').replace('T', ' ');
   const code = f => FBACK[L.FUELS.indexOf(f)] ?? 0;
   let s = '"## Vehicle"\n' + row(['Name', 'Description', 'DistUnit', 'FuelUnit', 'ConsumptionUnit', 'ImportCSVDateFormat', 'VIN', 'Insurance', 'Plate', 'Make', 'Model', 'Year', 'TankCount', 'Tank1Type', 'Tank2Type', 'Active', 'Tank1Capacity', 'Tank2Capacity', 'FuelUnitTank2', 'FuelConsumptionTank2'])
-    + row([v.name, v.note, 0, 0, 0, 'yyyy-MM-dd', v.vin, '', v.plate, v.make, v.model, v.year, v.fuel2 ? 2 : 1, Math.floor(code(v.fuel) / 100) * 100, v.fuel2 ? Math.floor(code(v.fuel2) / 100) * 100 : 0, 1, v.tankSize || 0, 0, 0, 0]);
+    + row([v.name, v.note, 0, 0, 0, 'yyyy-MM-dd', v.vin, '', v.plate, v.make, v.model, v.year, v.fuel2 ? 2 : 1, Math.floor(code(v.fuel) / 100) * 100, v.fuel2 ? Math.floor(code(v.fuel2) / 100) * 100 : 0, 1, v.tankSize || 0, v.fuel2 && v.tankSize2 || 0, 0, 0]);
   s += '"## Log"\n' + row(['Data', 'Odo (km)', 'Fuel (litres)', 'Full', 'Price (optional)', 'l/100km (optional)', 'latitude (optional)', 'longitude (optional)', 'City (optional)', 'Notes (optional)', 'Missed', 'TankNumber', 'FuelType', 'VolumePrice', 'StationID (optional)', 'ExcludeDistance', 'UniqueId', 'TankCalc']);
   let id = 1;
   for (const e of entries.filter(e => e.k === 'fuel').sort(byDate).reverse()) s += row([sp(e.d), e.odo || 0, e.l, +!!e.full, e.total || 0, cons[e.id] ? cons[e.id].per100.toFixed(2) : 0, 0, 0, e.station, e.note, +!!e.missed, e.tank || 1, code(e.ft || v.fuel), e.ppl || 0, 0, 0, id++, 0]);

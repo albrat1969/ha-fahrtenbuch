@@ -24,6 +24,15 @@
       },
       "due_reminders": {
         "default": "mdi:bell-alert-outline"
+      },
+      "tank_level": {
+        "default": "mdi:gauge"
+      },
+      "adblue_level": {
+        "default": "mdi:water"
+      },
+      "adblue_range": {
+        "default": "mdi:map-marker-distance"
       }
     }
   }
