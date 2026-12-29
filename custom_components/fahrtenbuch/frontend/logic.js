@@ -5,9 +5,12 @@ const WASH = 'Wäsche';
 L.WASH = WASH;
 L.CATS = ['Service', 'Reparatur', 'Reifen', WASH, 'Parken', 'Maut & Vignette', 'Versicherung', 'Steuer', '§57a / TÜV', 'Strafe', 'Zubehör', 'Kredit & Leasing', 'Garage & Stellplatz', 'Sonstiges'];
 L.GROUPS = ['Kraftstoff', 'Fixkosten', 'Wäsche', 'Sonstiges'];
-L.FUELS = ['Super 95', 'Super E10', 'Super Plus 98', 'Premium 100', 'Diesel', 'Premium-Diesel', 'Autogas (LPG)', 'Erdgas (CNG)', 'E85', 'Strom'];
-const FTYPE = { 110: 0, 119: 1, 112: 2, 113: 3, 114: 3, 201: 4, 202: 5, 209: 4, 211: 4, 218: 4, 219: 4, 305: 8, 401: 6, 501: 7, 502: 7, 503: 7, 601: 9, 602: 9 };
-const FBACK = [110, 119, 112, 113, 201, 202, 401, 501, 305, 601];
+L.FUELS = ['Super 95', 'Super E10', 'Super Plus 98', 'Premium 100', 'Diesel', 'Premium-Diesel', 'Autogas (LPG)', 'Erdgas (CNG)', 'E85', 'Strom', 'AdBlue'];
+// Wird extra getankt, gehört aber weder zum Verbrauch noch zum Spritpreis
+const AD = 'AdBlue';
+L.ADBLUE = AD;
+const FTYPE = { 110: 0, 119: 1, 112: 2, 113: 3, 114: 3, 201: 4, 202: 5, 209: 4, 211: 4, 217: 10, 218: 4, 219: 4, 305: 8, 401: 6, 501: 7, 502: 7, 503: 7, 601: 9, 602: 9 };
+const FBACK = [110, 119, 112, 113, 201, 202, 401, 501, 305, 601, 217];
 
 const p2 = n => String(n).padStart(2, '0');
 L.stamp = (t = new Date()) => `${t.getFullYear()}-${p2(t.getMonth() + 1)}-${p2(t.getDate())}T${p2(t.getHours())}:${p2(t.getMinutes())}`;
@@ -88,7 +91,7 @@ L.kmIn = (pts, from = '', to = '9') => {
 L.payments = (entries, fixed) => {
   const out = [];
   for (const e of entries) {
-    if (e.k === 'fuel' && e.total) out.push({ d: e.d, amount: e.total, group: 'Kraftstoff', cat: 'Kraftstoff', e });
+    if (e.k === 'fuel' && e.total) out.push({ d: e.d, amount: e.total, group: 'Kraftstoff', cat: e.ft === AD ? AD : 'Kraftstoff', e });
     if (e.k === 'cost' && e.amount) out.push({ d: e.d, amount: e.income ? -e.amount : e.amount, group: e.cat === WASH ? WASH : 'Sonstiges', cat: e.income ? 'Einnahmen' : e.cat, e });
   }
   for (const f of fixed) for (const d of L.fixedDates(f)) out.push({ d, amount: f.amount || 0, group: 'Fixkosten', cat: f.cat || 'Fixkosten', f });
@@ -160,7 +163,7 @@ L.fromFuelio = text => {
     if (!d || !l) { out.skipped++; return; }
     const total = n(get(r, 'price')), id = `${vid}-l${r.UniqueId || i}`, ft = L.FUELS[FTYPE[r.FuelType]] || null;
     if (ft) types[ft] = (types[ft] || 0) + 1;
-    out.entries[id] = { k: 'fuel', v: vid, d, odo: km(n(get(r, 'odo'))), l: Math.round(l * 1000) / 1000, total, ppl: total ? Math.round(total / l * 1000) / 1000 : null, full: r.Full === '1', missed: r.Missed === '1', tank: r.TankNumber === '2' ? 2 : 1, ft, station: get(r, 'city') || null, note: get(r, 'notes') || null, files: [] };
+    out.entries[id] = { k: 'fuel', v: vid, d, odo: km(n(get(r, 'odo'))), l: Math.round(l * 1000) / 1000, total, ppl: total ? Math.round(total / l * 1000) / 1000 : null, full: r.Full === '1', missed: r.Missed === '1', tank: r.TankNumber === '2' || ft === AD ? 2 : 1, ft, station: get(r, 'city') || null, note: get(r, 'notes') || null, files: [] };
   });
   const cats = Object.fromEntries((sec.costcategories || []).map(c => [c.CostTypeID, CATMAP.find(([re]) => re.test(c.Name))?.[1] || c.Name]));
   const odoNow = Math.max(0, ...Object.values(out.entries).map(e => e.odo || 0));
@@ -180,8 +183,8 @@ L.fromFuelio = text => {
     const d = when(r.StartDate); if (!d) { out.skipped++; return; }
     out.entries[`${vid}-t${r.UniqueId || r.Id || i}`] = { k: 'trip', v: vid, d, end: when(r.EndDate), odo0: km(n(r.StartOdo)), odo1: km(n(r.EndOdo)), km: Math.round((n(r.TripDist) || 0) / 100) / 10, title: r.title || null, purpose: /work|busin|arbeit|dienst|geschäft|beruf/i.test(r.TripCategory || '') ? 'business' : 'private', from: r.StartName || null, to: r.EndName || null, note: r.TripNote || null, open: false, files: [] };
   });
-  const top = Object.entries(types).sort((a, b) => b[1] - a[1])[0]?.[0] || (/^2/.test(V.Tank1Type) ? 'Diesel' : /^4/.test(V.Tank1Type) ? 'Autogas (LPG)' : /^6/.test(V.Tank1Type) ? 'Strom' : 'Super 95');
-  const t2 = V.TankCount === '2' ? (/^4/.test(V.Tank2Type) ? 'Autogas (LPG)' : /^5/.test(V.Tank2Type) ? 'Erdgas (CNG)' : 'Autogas (LPG)') : null;
+  const top = Object.entries(types).filter(([f]) => f !== AD).sort((a, b) => b[1] - a[1])[0]?.[0] || (/^2/.test(V.Tank1Type) ? 'Diesel' : /^4/.test(V.Tank1Type) ? 'Autogas (LPG)' : /^6/.test(V.Tank1Type) ? 'Strom' : 'Super 95');
+  const t2 = types[AD] ? AD : V.TankCount === '2' ? (/^4/.test(V.Tank2Type) ? 'Autogas (LPG)' : /^5/.test(V.Tank2Type) ? 'Erdgas (CNG)' : 'Autogas (LPG)') : null;
   out.vehicles[vid] = { name: V.Name || 'Fahrzeug', plate: V.Plate || null, make: V.Make || null, model: V.Model || null, year: n(V.Year), vin: V.VIN || null, fuel: top, fuel2: t2, tankSize: n(V.Tank1Capacity) || null, odo: null, since: null, note: [V.Description, V.Insurance].filter(Boolean).join(' · ') || null };
   return out;
 };

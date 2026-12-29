@@ -10,6 +10,9 @@ from typing import Any
 type Record = dict[str, Any]
 
 
+ADBLUE = "AdBlue"
+
+
 def num(value: Any) -> float:
     """Zahl oder 0, damit ein kaputter Eintrag keinen Sensor lahmlegt."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -111,8 +114,12 @@ def costs(
 
 
 def last_price(entries: Iterable[Record]) -> float | None:
-    """Zuletzt bezahlter Preis je Einheit."""
-    fills = [r for r in entries if r.get("k") == "fuel" and num(r.get("ppl")) > 0]
+    """Zuletzt bezahlter Spritpreis je Einheit, ohne AdBlue."""
+    fills = [
+        r
+        for r in entries
+        if r.get("k") == "fuel" and r.get("ft") != ADBLUE and num(r.get("ppl")) > 0
+    ]
     return max(fills, key=_key)["ppl"] if fills else None
 
 
