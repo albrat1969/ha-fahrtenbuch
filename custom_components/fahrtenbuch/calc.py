@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import calendar
-import re
 from collections.abc import Iterable, Iterator
 from datetime import date
+import re
 from typing import Any
 
 type Record = dict[str, Any]

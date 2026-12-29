@@ -23,6 +23,7 @@ from . import drive, web
 from .access import panel_for_admins_only
 from .book import Book
 from .car import CarData
+from .charging import ChargeWatcher
 from .const import CONF_ADMIN_ONLY, DOMAIN, PANEL_URL
 from .reminders import async_check
 from .trips import TripManager
@@ -65,6 +66,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: FahrtenbuchEntry) -> boo
     entry.async_on_unload(trips.stop)
     car = CarData(hass, book)
     entry.async_on_unload(car.stop)
+    charging = ChargeWatcher(hass, book)
+    await charging.async_load()
+    entry.async_on_unload(charging.async_stop)
 
     admin_only = entry.options.get(CONF_ADMIN_ONLY, True)
     shown_to_admins: bool | None = None
@@ -90,6 +94,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: FahrtenbuchEntry) -> boo
         if table == "vehicles":
             trips.sync()
             car.sync()
+            charging.sync()
             if panel_for_admins_only(book, admin_only) != shown_to_admins:
                 entry.async_create_task(hass, show_panel())
             registry = dr.async_get(hass)

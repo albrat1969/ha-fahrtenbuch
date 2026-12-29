@@ -162,7 +162,7 @@ const PAGES = {
   },
   statistik() {
     const es = E(), [from, to] = range(), pay = costsOf(es).filter(p => p.d >= from && p.d <= to), cons = L.consumption(es);
-    const total = pay.reduce((s, p) => s + p.amount, 0), km = L.kmIn(L.odoPoints(es, V()), from, to), fuel = pay.filter(p => p.cat === 'Kraftstoff').reduce((s, p) => s + p.amount, 0);
+    const total = pay.reduce((s, p) => s + p.amount, 0), km = L.kmIn(L.odoPoints(es, V()), from, to), fuel = pay.filter(p => p.group === 'Kraftstoff' && p.cat !== L.ADBLUE).reduce((s, p) => s + p.amount, 0);
     const cats = {}; for (const p of pay) cats[p.cat] = (cats[p.cat] || 0) + p.amount;
     const sorted = Object.entries(cats).sort((a, b) => b[1] - a[1]), max = Math.max(1, ...sorted.map(c => c[1]));
     const trips = es.filter(e => e.k === 'trip' && e.d >= from && e.d <= to), tk = {}; for (const t of trips) tk[t.purpose] = (tk[t.purpose] || 0) + (t.km || 0);
@@ -177,6 +177,7 @@ const PAGES = {
       ${V().fuel2 && L.average(cons, 2, from, to) ? `<p class="note">Zweiter Tank (${esc(V().fuel2)}): Ø ${usage(L.average(cons, 2, from, to), 2)}</p>` : ''}
       ${sorted.length ? `<h2>Wofür das Geld weggeht</h2><div class="bars">${sorted.map(([c, a]) => `<div><span>${esc(c)}</span><b>${eur(a)}</b><i style="width:${Math.max(0, a) / max * 100}%"></i></div>`).join('')}</div><h2>Kosten je Monat</h2>${chartBox('months')}` : '<p class="empty">In diesem Zeitraum gibt es keine Kosten.</p>'}
       ${cs.length > 1 ? `<h2>Verbrauch in ${unit()}/100 km</h2>${chartBox('cons')}` : ''}${fills.filter(f => f.ppl).length > 1 ? `<h2>Preis je ${unit()} in Euro</h2>${chartBox('price')}` : ''}
+      <h2>Jahresbericht</h2><p class="note">Kosten, Verbrauch und Fahrten eines Jahres als PDF, ${buys.length ? withBuy ? 'mit Kaufpreis' : 'ohne Kaufpreis' : 'zum Ausdrucken oder Ablegen'}.</p><div class="btns">${[...new Set([L.today().slice(0, 4), ...years])].map(y => `<button class="btn alt" data-a="report" data-y="${esc(y)}">${esc(y)}</button>`).join('')}</div>
       ${trips.length ? `<h2>Fahrten</h2><div class="bars">${Object.entries(tk).sort((a, b) => b[1] - a[1]).map(([p, k]) => `<div><span>${L.PURPOSE[p] || 'Ohne Art'}</span><b>${fmt(k, 1, 0)} km</b><i style="width:${k / Math.max(1, ...Object.values(tk)) * 100}%"></i></div>`).join('')}</div>` : ''}</div>`;
   },
   dokumente() {
@@ -276,6 +277,7 @@ const F = {
   vehicle: { t: 'vehicles', title: 'Fahrzeug', fields: r => [['name', 'Name', 'text', { req: 1, half: 1, ph: 'z. B. Golf' }], ['plate', 'Kennzeichen', 'text', { half: 1 }], ['fuel', 'Kraftstoff', 'sel', { half: 1, o: L.FUELS.filter(f => f !== L.ADBLUE) }], ['fuel2', 'Zweiter Tank', 'sel', { half: 1, o: [['', 'keiner'], ...L.FUELS] }], ['odo', 'Kilometerstand', 'int', { half: 1, hint: 'beim Anlegen' }], ['tankSize', 'Tank- oder Akkugröße', 'dec', { half: 1, dg: 1, hint: 'in Litern, bei Strom in kWh' }], ['tankSize2', 'Größe zweiter Tank', 'dec', { half: 1, dg: 1, hint: 'z. B. AdBlue, in Litern' }], ['make', 'Marke', 'text', { half: 1 }], ['model', 'Modell', 'text', { half: 1 }], ['year', 'Baujahr', 'year', { half: 1 }], ['vin', 'Fahrgestellnummer', 'text', { half: 1 }], ['note', 'Notiz', 'area'],
     ...(role.admin ? [['users', 'Zugriff', 'users']] : []),
     ['odoEntity', 'Kilometerstand aus dem Auto', 'sel', { o: [['', 'keiner'], ...keep(odoSensors(), r.odoEntity)], hint: odoSensors().length ? 'Sensor deiner Auto-Integration' : 'Richte zuerst die Integration deines Autos ein, z. B. Škoda oder Stellantis' }], ['fuelEntity', 'Tank- oder Akkustand aus dem Auto', 'sel', { o: [['', 'keiner'], ...keep(levelSensors(), r.fuelEntity)], hint: 'braucht die Größe, um Liter oder kWh anzuzeigen' }], ['rangeEntity', 'Reichweite aus dem Auto', 'sel', { o: [['', 'keine'], ...keep(rangeSensors(), r.rangeEntity)], hint: 'ohne Auswahl wird sie aus deinem Verbrauch gerechnet' }],
+    ['chargeEntity', 'Laden zu Hause eintragen', 'sel', { o: [['', 'aus'], ...keep(meters(), r.chargeEntity)], hint: 'Energiezähler deiner Wallbox in kWh; nur für Fahrzeuge mit Strom' }], ['chargePrice', 'Strompreis zu Hause in € je kWh', 'dec', { dg: 4, hint: 'z. B. 0,25; gilt für neue Ladungen und für alte ohne Preis' }],
     ['autoEntity', 'Fahrten automatisch erkennen, wenn verbunden', 'sel', { o: [['', 'aus'], ...keep(links(), r.autoEntity)], hint: 'Sensor „Bluetooth-Verbindung“ oder „Android Auto“ aus der Home-Assistant-App' }], ['autoDevice', 'Bluetooth-Name des Autos', 'text', { half: 1, list: btNames(), hint: 'nur bei Bluetooth' }], ['autoTracker', 'Standort von', 'sel', { half: 1, o: [['', 'keiner'], ...keep(trackers(), r.autoTracker)], hint: 'für Strecke und Karte' }]] },
 };
 const places = () => [...new Set(E().filter(e => e.k === 'trip').flatMap(e => [e.from, e.to]).filter(Boolean))].slice(0, 80);
@@ -294,6 +296,13 @@ const levelSensors = () => {
   const all = states(), device = s => host.hass.entities?.[s.entity_id]?.device_id, cars = new Set(all.filter(isOdo).map(device).filter(Boolean));
   const battery = s => s.attributes.device_class === 'battery' && fromCar(s, /./) && !fromCar(s, /service|12_?v|starter/i) && (cars.has(device(s)) || fromCar(s, /state_of_charge|(^|[_ ])soc([_ ]|$)|ladezustand|akkustand|ladestand/i));
   return all.filter(s => s.attributes.unit_of_measurement === '%' && (fromCar(s, /fuel|kraftstoff|tankf|tank_level/i) || battery(s))).map(named).sort(byName);
+};
+// Energiezähler, Wallboxen zuerst. Viele heißen nur „Total Energy“, daher zählen auch die Nachbarsensoren am selben Gerät.
+const meters = () => {
+  const all = states(), device = s => host.hass.entities?.[s.entity_id]?.device_id, box = s => fromCar(s, /wallbox|charger|evse|ladestation|charging_power|charge_current|connector|ladeleistung|go_?e_?charger|easee|zaptec|keba/i) && !/battery|akku/i.test(s.entity_id);
+  const boxes = new Set(all.filter(box).map(device).filter(Boolean)), first = s => box(s) || boxes.has(device(s));
+  const list = all.filter(s => s.attributes.device_class === 'energy' && ['kWh', 'Wh', 'MWh'].includes(s.attributes.unit_of_measurement) && /^total/.test(s.attributes.state_class) && fromCar(s, /./));
+  return [...list.filter(first).map(named).sort(byName), ...list.filter(s => !first(s)).map(named).sort(byName)];
 };
 const trackers = () => states().filter(s => s.entity_id.startsWith('device_tracker.') && s.attributes.source_type === 'gps').map(named).sort(byName);
 const btNames = () => [...new Set(states().flatMap(s => [].concat(s.attributes.paired_devices || [], s.attributes.connected_paired_devices || [])).map(x => /\((.+)\)/.exec(x)?.[1] || String(x)))].filter(x => x && x !== '[]').slice(0, 40);
@@ -546,13 +555,14 @@ const A = {
   unfile: d => { const [f] = form.files.splice(d.i, 1); if (form.added.includes(f.id)) { form.added = form.added.filter(x => x !== f.id); } else form.removed.push(f.id); drawFiles(); },
   savefile: async () => download(await fileUrl(shownFile, 'save')),
   calc, zip: zipAll, drivesave: () => driveSave(), drivelist: driveList,
+  report: d => save(`Jahresbericht-${fname(V().name)}-${d.y}.pdf`, L.report(V(), E(), ofV('fixed'), d.y, withBuy)),
   csv: () => save(`Kosten-${fname(V().name)}-${L.today()}.csv`, L.costTable(V(), E(), ofV('fixed'))), tripcsv: () => save(`Fahrten-${fname(V().name)}-${L.today()}.csv`, L.tripTable(V(), E())), fuelio: () => save(`Fuelio-${fname(V().name)}-${L.today()}.csv`, L.toFuelio(V(), E(), ofV('fixed'))),
   driveget: async d => importData(decode(d.n, new Uint8Array(await (await call('drive/' + d.id)).arrayBuffer()))),
   menu: () => host.toggleMenu(), testnotify: async () => { await ws({ type: 'fahrtenbuch/test_notify' }); toast('Probenachricht gesendet'); },
 };
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-a]'); if (!b || b.disabled) return;
-  const slowOne = ['zip', 'drivesave', 'drivelist', 'driveget', 'done', 'savefile', 'testnotify'].includes(b.dataset.a);
+  const slowOne = ['zip', 'drivesave', 'drivelist', 'driveget', 'done', 'savefile', 'testnotify', 'report'].includes(b.dataset.a);
   if (slowOne) b.disabled = true;
   try { await A[b.dataset.a]?.(b.dataset); } catch (x) { const m = say(x); $('#ferr') && $('#sheet').open ? showErr(m) : $('#ask').open ? ($('#ask').close(), toast(m)) : toast(m); } finally { if (slowOne) b.disabled = false; }
 });

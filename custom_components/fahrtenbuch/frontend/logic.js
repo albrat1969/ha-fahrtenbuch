@@ -130,7 +130,7 @@ L.isBuy = e => e?.k === 'cost' && !e.income && (BUY_CAT.test(e.cat || '') || BUY
 L.payments = (entries, fixed) => {
   const out = [];
   for (const e of entries) {
-    if (e.k === 'fuel' && e.total) out.push({ d: e.d, amount: e.total, group: 'Kraftstoff', cat: e.ft === AD ? AD : 'Kraftstoff', e });
+    if (e.k === 'fuel' && e.total) out.push({ d: e.d, amount: e.total, group: 'Kraftstoff', cat: e.ft === AD || e.ft === L.EV ? e.ft : 'Kraftstoff', e });
     if (e.k === 'cost' && e.amount) out.push({ d: e.d, amount: e.income ? -e.amount : e.amount, group: e.cat === WASH ? WASH : 'Sonstiges', cat: e.income ? 'Einnahmen' : e.cat, e });
   }
   for (const f of fixed) for (const d of L.fixedDates(f)) out.push({ d, amount: f.amount || 0, group: 'Fixkosten', cat: f.cat || 'Fixkosten', f });

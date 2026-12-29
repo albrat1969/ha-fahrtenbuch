@@ -38,6 +38,7 @@ if TYPE_CHECKING:
 
 CHUNK = 256 * 1024
 SAFE = {"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600"}
+_TEMP_MIME = {"ics": "text/calendar", "pdf": "application/pdf"}
 _TEMP: OrderedDict[str, tuple[str, str, bytes]] = OrderedDict()
 
 
@@ -201,7 +202,7 @@ class TempView(HomeAssistantView):
         return web.Response(
             body=body,
             headers={
-                "Content-Type": "text/calendar" if name.endswith(".ics") else "text/csv",
+                "Content-Type": _TEMP_MIME.get(name.rpartition(".")[2], "text/csv"),
                 "Content-Disposition": _disposition(name),
                 "X-Content-Type-Options": "nosniff",
             },
