@@ -6,7 +6,8 @@ Tank- und Fahrtenbuch als eigene Seite in der Seitenleiste von Home Assistant.
 - Rechnungen und Dokumente als Foto oder PDF anhängen
 - Zweiter Tank, auch AdBlue mit eigenem Verbrauch in l/1.000 km
 - Vorrat und Reichweite für Kraftstoff und AdBlue, gerechnet mit der Tankgröße
-- Kilometerstand und Tankfüllstand direkt aus dem Auto, zum Beispiel über die [Škoda-Integration](https://www.home-assistant.io/integrations/skoda/) von Home Assistant
+- Elektroautos mit Akkustand in Prozent und kWh sowie Reichweite
+- Kilometerstand, Tank- oder Akkustand und Reichweite direkt aus dem Auto, zum Beispiel über die [Škoda-Integration](https://www.home-assistant.io/integrations/skoda/) von Home Assistant
 - Fahrten von Hand oder automatisch über Bluetooth/Android Auto und den Standort des Handys
 - Karte mit der gefahrenen Strecke bei automatisch erkannten Fahrten
 - Zugriff je Fahrzeug für ausgewählte Benutzer von Home Assistant

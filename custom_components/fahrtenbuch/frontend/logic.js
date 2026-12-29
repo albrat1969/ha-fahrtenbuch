@@ -5,6 +5,7 @@ const WASH = 'Wäsche';
 L.WASH = WASH;
 L.CATS = ['Service', 'Reparatur', 'Reifen', WASH, 'Parken', 'Maut & Vignette', 'Versicherung', 'Steuer', '§57a / TÜV', 'Strafe', 'Zubehör', 'Kredit & Leasing', 'Garage & Stellplatz', 'Sonstiges'];
 L.GROUPS = ['Kraftstoff', 'Fixkosten', 'Wäsche', 'Sonstiges'];
+L.EV = 'Strom';
 L.FUELS = ['Super 95', 'Super E10', 'Super Plus 98', 'Premium 100', 'Diesel', 'Premium-Diesel', 'Autogas (LPG)', 'Erdgas (CNG)', 'E85', 'Strom', 'AdBlue'];
 // Wird extra getankt, gehört aber weder zum Verbrauch noch zum Spritpreis
 const AD = 'AdBlue';
@@ -99,21 +100,21 @@ L.tankState = (entries, v, tank) => {
   const assumed = tank === 2 && !rate && v.fuel2 === AD;
   if (assumed) rate = AD_RATE;
   const measured = tank === 1 && !!v.fuelEntity && v.live?.level != null;
-  if (!size) return null;
-  let level = null;
-  if (measured) level = v.live.level / 100 * size;
-  else {
-    if (!rate) return null;
+  // Reichweite laut Auto geht vor, sie berücksichtigt auch Temperatur und Fahrweise
+  const car = (tank === 1 && v.rangeEntity ? v.live?.range : null) ?? null;
+  let level = null, pct = null;
+  if (measured) { pct = v.live.level; if (size) level = pct / 100 * size; }
+  else if (size && rate) {
     let at = 0;
     for (const e of entries.filter(e => e.k === 'fuel' && (e.tank || 1) === tank && e.odo > 0 && e.l > 0).sort(byDate)) {
       if (level != null) level = Math.max(0, level - Math.max(0, e.odo - at) * rate / 100);
       if (e.full) level = size; else if (e.missed) level = null; else if (level != null) level = Math.min(size, level + e.l);
       at = e.odo;
     }
-    if (level == null) return null;
-    level = Math.max(0, level - Math.max(0, L.lastOdo(entries, v) - at) * rate / 100);
+    if (level != null) { level = Math.max(0, level - Math.max(0, L.lastOdo(entries, v) - at) * rate / 100); pct = level / size * 100; }
   }
-  return { l: level, pct: level / size * 100, range: rate ? level / rate * 100 : null, assumed, measured };
+  if (pct == null && car == null) return null;
+  return { l: level, pct, range: car ?? (level != null && rate ? level / rate * 100 : null), fromCar: car != null, assumed, measured };
 };
 L.kmIn = (pts, from = '', to = '9') => {
   const inside = pts.filter(p => p.d >= from && p.d <= to), before = pts.filter(p => p.d < from);

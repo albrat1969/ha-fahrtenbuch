@@ -19,11 +19,12 @@ from homeassistant.util.unit_conversion import DistanceConverter
 from .book import Book
 
 # Feld am Fahrzeug mit der gewählten Entität -> Name des Messwerts in "live"
-SOURCES = {"odoEntity": "odo", "fuelEntity": "level"}
+SOURCES = {"odoEntity": "odo", "fuelEntity": "level", "rangeEntity": "range"}
+MAX_RANGE = 5000
 
 
 class CarData:
-    """Merkt sich je Fahrzeug den letzten Kilometerstand und Tankfüllstand.
+    """Merkt sich je Fahrzeug den letzten Kilometerstand, Füllstand und die Reichweite.
 
     Die Werte liegen beim Fahrzeug im Speicher. So bleiben sie erhalten, wenn
     der Dienst des Herstellers gerade nicht erreichbar ist.
@@ -80,6 +81,8 @@ class CarData:
             value = DistanceConverter.convert(
                 value, UnitOfLength.MILES, UnitOfLength.KILOMETERS
             )
+        if name == "range":
+            return round(value) if state and 0 <= value <= MAX_RANGE else None
         if not 0 < value < 10_000_000:
             return None
         value = round(value, 1)

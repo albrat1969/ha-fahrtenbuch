@@ -11,6 +11,7 @@ type Record = dict[str, Any]
 
 
 ADBLUE = "AdBlue"
+ELECTRIC = "Strom"
 ADBLUE_RATE = 0.15  # l/100 km, Annahme bis zwei Volltankungen eingetragen sind
 
 
@@ -109,14 +110,15 @@ def tank_state(entries: list[Record], vehicle: Record, tank: int) -> Record | No
         rate = ADBLUE_RATE
     live = vehicle.get("live") or {}
     measured = not second and vehicle.get("fuelEntity") and live.get("level") is not None
-    if not size:
-        return None
+    # Reichweite laut Auto geht vor, sie berücksichtigt auch Temperatur und Fahrweise
+    reach = live.get("range") if not second and vehicle.get("rangeEntity") else None
+    level: float | None = None
+    pct: float | None = None
     if measured:
-        level: float | None = num(live["level"]) / 100 * size
-    else:
-        if not rate:
-            return None
-        level, at = None, 0.0
+        pct = num(live["level"])
+        level = pct / 100 * size if size else None
+    elif size and rate:
+        at = 0.0
         for rec in sorted(
             (
                 r
@@ -137,13 +139,19 @@ def tank_state(entries: list[Record], vehicle: Record, tank: int) -> Record | No
             elif level is not None:
                 level = min(size, level + rec["l"])
             at = rec["odo"]
-        if level is None:
-            return None
-        level = max(0, level - max(0, last_odo(entries, vehicle) - at) * rate / 100)
+        if level is not None:
+            level = max(0, level - max(0, last_odo(entries, vehicle) - at) * rate / 100)
+            pct = level / size * 100
+    if pct is None and reach is None:
+        return None
+    from_car = reach is not None
+    if reach is None and level is not None and rate:
+        reach = level / rate * 100
     return {
         "l": level,
-        "pct": level / size * 100,
-        "range": level / rate * 100 if rate else None,
+        "pct": pct,
+        "range": reach,
+        "fromCar": from_car,
         "assumed": bool(assumed),
         "measured": bool(measured),
     }

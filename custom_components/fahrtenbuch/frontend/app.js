@@ -114,12 +114,18 @@ const AD_LOW = 1500;
 function tanks() {
   const rows = [1, 2].map(t => [t, (t === 1 || V().fuel2) && L.tankState(E(), V(), t)]).filter(([, s]) => s);
   if (!rows.length) return '';
+  const ev = V().fuel === L.EV, live = V().live || {}, at = k => `Stand ${dt(live[k])} ${tm(live[k])}`;
   const note = ([t, s]) => {
-    const n = esc(t === 2 ? V().fuel2 : V().fuel);
-    if (s.measured) return `${n}: Füllstand aus dem Auto, Stand ${dt(V().live.levelAt)} ${tm(V().live.levelAt)}.`;
-    return `${n}: geschätzt aus deinen Tankungen${s.assumed ? ', mit angenommenen 1,5 l/1.000 km bis zur zweiten Volltankung' : ''}.`;
+    const n = esc(t === 2 ? V().fuel2 : V().fuel), out = [];
+    if (s.measured) out.push(`${n}: ${t === 1 && ev ? 'Akkustand' : 'Füllstand'} aus dem Auto, ${at('levelAt')}.`);
+    else if (s.pct != null) out.push(`${n}: geschätzt aus deinen ${unit(t) === 'kWh' ? 'Ladungen' : 'Tankungen'}${s.assumed ? ', mit angenommenen 1,5 l/1.000 km bis zur zweiten Volltankung' : ''}.`);
+    if (s.fromCar) out.push(`Reichweite aus dem Auto, ${at('rangeAt')}.`);
+    else if (s.measured && s.range != null) out.push('Reichweite gerechnet mit deinem Durchschnittsverbrauch.');
+    return out.join(' ');
   };
-  return `<h2>Im Tank</h2><div class="bars">${rows.map(([t, s]) => `<div><span>${esc(t === 2 ? V().fuel2 : V().fuel)}${isAd(t) && s.range < AD_LOW ? ' <small class="late">bald nachfüllen</small>' : ''}</span><b>${fmt(s.l, isAd(t) ? 1 : 0)} ${unit(t)}${s.range != null ? `, ca. ${fmt(Math.round(s.range / 10) * 10)} km` : ''}</b><i style="width:${Math.min(100, s.pct)}%"></i></div>`).join('')}</div><p class="note">${rows.map(note).join(' ')}</p>`;
+  // Beim Akku zählt der Ladestand in Prozent, beim Tank der Inhalt
+  const value = (t, s) => [s.pct != null && (t === 1 && ev || s.l == null) && `${fmt(s.pct, 0)} %`, s.l != null && `${fmt(s.l, isAd(t) ? 1 : 0)} ${unit(t)}`, s.range != null && `ca. ${fmt(s.fromCar ? s.range : Math.round(s.range / 10) * 10)} km`].filter(Boolean).join(', ');
+  return `<h2>${ev ? rows.length > 1 ? 'Akku und Tank' : 'Akku' : 'Im Tank'}</h2><div class="bars">${rows.map(([t, s]) => `<div><span>${ev && t === 1 ? s.pct != null ? 'Ladung' : 'Reichweite' : esc(t === 2 ? V().fuel2 : V().fuel)}${isAd(t) && s.range < AD_LOW ? ' <small class="late">bald nachfüllen</small>' : ''}</span><b>${value(t, s)}</b>${s.pct != null ? `<i style="width:${Math.min(100, s.pct)}%"></i>` : ''}</div>`).join('')}</div><p class="note">${rows.map(note).join(' ')}</p>`;
 }
 const PAGES = {
   uebersicht() {
@@ -262,9 +268,9 @@ const F = {
   fixed: { t: 'fixed', title: 'Fixkosten', files: 'Vertrag oder Rechnung', fields: r => [['title', 'Bezeichnung', 'text', { req: 1, ph: 'z. B. Versicherung' }], ['amount', 'Betrag in €', 'money', { half: 1, req: 1 }], ['every', 'Zahlung', 'sel', { half: 1, o: Object.entries(EVERY) }], ['cat', 'Kategorie', 'sel', { o: catList(r.cat).filter(c => c !== WASH) }], ['start', 'Erste Zahlung', 'date', { half: 1, req: 1 }], ['end', 'Letzte Zahlung', 'date', { half: 1, opt: 1 }], ...(r.id ? [['change', 'Neuer Betrag gilt ab', 'date', { hint: 'nur bei einer Preisänderung ausfüllen; frühere Monate behalten den alten Betrag' }]] : []), ['note', 'Notiz', 'area']] },
   rem: { t: 'reminders', title: 'Erinnerung', fields: () => [['title', 'Woran erinnern?', 'text', { req: 1, ph: 'z. B. Pickerl' }], ['date', 'Fällig am', 'date', { half: 1 }], ['odo', 'oder bei km-Stand', 'int', { half: 1, hint: '' }], ['repM', 'Wiederholen nach Monaten', 'int', { half: 1, opt: 1 }], ['repKm', 'Wiederholen nach km', 'int', { half: 1, opt: 1 }], ['lead', 'Tage vorher anzeigen', 'int', { half: 1 }], ['leadKm', 'km vorher anzeigen', 'int', { half: 1 }], ['note', 'Notiz', 'area']] },
   doc: { t: 'docs', title: 'Dokument', files: 'Datei oder Foto', fields: () => [['title', 'Bezeichnung', 'text', { req: 1, ph: 'z. B. Zulassungsschein' }], ['cat', 'Art', 'sel', { half: 1, o: ['Zulassung', 'Versicherung', 'Prüfgutachten', 'Kaufvertrag', 'Leasing & Kredit', 'Garantie', 'Service', 'Sonstiges'] }], ['until', 'Gültig bis', 'date', { half: 1, opt: 1 }], ['note', 'Notiz', 'area']] },
-  vehicle: { t: 'vehicles', title: 'Fahrzeug', fields: r => [['name', 'Name', 'text', { req: 1, half: 1, ph: 'z. B. Golf' }], ['plate', 'Kennzeichen', 'text', { half: 1 }], ['fuel', 'Kraftstoff', 'sel', { half: 1, o: L.FUELS.filter(f => f !== L.ADBLUE) }], ['fuel2', 'Zweiter Tank', 'sel', { half: 1, o: [['', 'keiner'], ...L.FUELS] }], ['odo', 'Kilometerstand', 'int', { half: 1, hint: 'beim Anlegen' }], ['tankSize', 'Tankgröße', 'dec', { half: 1, dg: 1, hint: 'in Litern' }], ['tankSize2', 'Größe zweiter Tank', 'dec', { half: 1, dg: 1, hint: 'z. B. AdBlue, in Litern' }], ['make', 'Marke', 'text', { half: 1 }], ['model', 'Modell', 'text', { half: 1 }], ['year', 'Baujahr', 'year', { half: 1 }], ['vin', 'Fahrgestellnummer', 'text', { half: 1 }], ['note', 'Notiz', 'area'],
+  vehicle: { t: 'vehicles', title: 'Fahrzeug', fields: r => [['name', 'Name', 'text', { req: 1, half: 1, ph: 'z. B. Golf' }], ['plate', 'Kennzeichen', 'text', { half: 1 }], ['fuel', 'Kraftstoff', 'sel', { half: 1, o: L.FUELS.filter(f => f !== L.ADBLUE) }], ['fuel2', 'Zweiter Tank', 'sel', { half: 1, o: [['', 'keiner'], ...L.FUELS] }], ['odo', 'Kilometerstand', 'int', { half: 1, hint: 'beim Anlegen' }], ['tankSize', 'Tank- oder Akkugröße', 'dec', { half: 1, dg: 1, hint: 'in Litern, bei Strom in kWh' }], ['tankSize2', 'Größe zweiter Tank', 'dec', { half: 1, dg: 1, hint: 'z. B. AdBlue, in Litern' }], ['make', 'Marke', 'text', { half: 1 }], ['model', 'Modell', 'text', { half: 1 }], ['year', 'Baujahr', 'year', { half: 1 }], ['vin', 'Fahrgestellnummer', 'text', { half: 1 }], ['note', 'Notiz', 'area'],
     ...(role.admin ? [['users', 'Zugriff', 'users']] : []),
-    ['odoEntity', 'Kilometerstand aus dem Auto', 'sel', { o: [['', 'keiner'], ...keep(odoSensors(), r.odoEntity)], hint: odoSensors().length ? 'Sensor deiner Auto-Integration' : 'Richte zuerst die Integration deines Autos ein, z. B. Škoda' }], ['fuelEntity', 'Tankfüllstand aus dem Auto', 'sel', { o: [['', 'keiner'], ...keep(fuelSensors(), r.fuelEntity)], hint: 'braucht die Tankgröße, um Liter anzuzeigen' }],
+    ['odoEntity', 'Kilometerstand aus dem Auto', 'sel', { o: [['', 'keiner'], ...keep(odoSensors(), r.odoEntity)], hint: odoSensors().length ? 'Sensor deiner Auto-Integration' : 'Richte zuerst die Integration deines Autos ein, z. B. Škoda oder Stellantis' }], ['fuelEntity', 'Tank- oder Akkustand aus dem Auto', 'sel', { o: [['', 'keiner'], ...keep(levelSensors(), r.fuelEntity)], hint: 'braucht die Größe, um Liter oder kWh anzuzeigen' }], ['rangeEntity', 'Reichweite aus dem Auto', 'sel', { o: [['', 'keine'], ...keep(rangeSensors(), r.rangeEntity)], hint: 'ohne Auswahl wird sie aus deinem Verbrauch gerechnet' }],
     ['autoEntity', 'Fahrten automatisch erkennen, wenn verbunden', 'sel', { o: [['', 'aus'], ...keep(links(), r.autoEntity)], hint: 'Sensor „Bluetooth-Verbindung“ oder „Android Auto“ aus der Home-Assistant-App' }], ['autoDevice', 'Bluetooth-Name des Autos', 'text', { half: 1, list: btNames(), hint: 'nur bei Bluetooth' }], ['autoTracker', 'Standort von', 'sel', { half: 1, o: [['', 'keiner'], ...keep(trackers(), r.autoTracker)], hint: 'für Strecke und Karte' }]] },
 };
 const places = () => [...new Set(E().filter(e => e.k === 'trip').flatMap(e => [e.from, e.to]).filter(Boolean))].slice(0, 80);
@@ -274,8 +280,16 @@ const byName = (a, b) => a[1].localeCompare(b[1]);
 const keep = (list, id) => !id || list.some(x => x[0] === id) ? list : [...list, [id, id]]; // gerade nicht verfügbare Auswahl behalten
 const links = () => states().filter(s => s.attributes.connected_paired_devices || /^(binary_sensor|sensor|input_boolean)\..*(bluetooth_connection|android_auto|auto_verbunden)/.test(s.entity_id)).map(named).sort(byName);
 const fromCar = (s, re) => { const reg = host.hass.entities?.[s.entity_id]; return s.entity_id.startsWith('sensor.') && reg?.platform !== 'fahrtenbuch' && re.test([s.entity_id, s.attributes.friendly_name, reg?.translation_key].join(' ')); };
-const odoSensors = () => states().filter(s => ['km', 'mi'].includes(s.attributes.unit_of_measurement) && fromCar(s, /mileage|odometer|kilometerstand|kilometerz|laufleistung/i)).map(named).sort(byName);
-const fuelSensors = () => states().filter(s => s.attributes.unit_of_measurement === '%' && fromCar(s, /fuel|kraftstoff|tankf|tank_level/i)).map(named).sort(byName);
+const inKm = s => ['km', 'mi'].includes(s.attributes.unit_of_measurement);
+const isOdo = s => inKm(s) && fromCar(s, /mileage|odometer|kilometerstand|kilometerz|laufleistung/i) && !fromCar(s, /maintenance|wartung|inspe[ck]tion/i);
+const odoSensors = () => states().filter(isOdo).map(named).sort(byName);
+const rangeSensors = () => states().filter(s => inKm(s) && fromCar(s, /autonomy|range|reichweite/i)).map(named).sort(byName);
+// Akkus gibt es in Home Assistant viele. Angeboten werden die von Geräten mit Kilometerstand, sonst nur eindeutig benannte.
+const levelSensors = () => {
+  const all = states(), device = s => host.hass.entities?.[s.entity_id]?.device_id, cars = new Set(all.filter(isOdo).map(device).filter(Boolean));
+  const battery = s => s.attributes.device_class === 'battery' && fromCar(s, /./) && !fromCar(s, /service|12_?v|starter/i) && (cars.has(device(s)) || fromCar(s, /state_of_charge|(^|[_ ])soc([_ ]|$)|ladezustand|akkustand|ladestand/i));
+  return all.filter(s => s.attributes.unit_of_measurement === '%' && (fromCar(s, /fuel|kraftstoff|tankf|tank_level/i) || battery(s))).map(named).sort(byName);
+};
 const trackers = () => states().filter(s => s.entity_id.startsWith('device_tracker.') && s.attributes.source_type === 'gps').map(named).sort(byName);
 const btNames = () => [...new Set(states().flatMap(s => [].concat(s.attributes.paired_devices || [], s.attributes.connected_paired_devices || [])).map(x => /\((.+)\)/.exec(x)?.[1] || String(x)))].filter(x => x && x !== '[]').slice(0, 40);
 const kindOf = (t, r) => t === 'entries' ? r.k === 'cost' && r.cat === WASH ? 'wash' : r.k : { fixed: 'fixed', reminders: 'rem', docs: 'doc', vehicles: 'vehicle' }[t];
@@ -366,7 +380,7 @@ async function submit() {
   if (kind === 'vehicle' && out.autoEntity && !out.autoDevice && host.hass.states[out.autoEntity]?.attributes.connected_paired_devices) return showErr('Bitte den Bluetooth-Namen des Autos angeben, sonst zählt jedes verbundene Gerät.');
   if (kind === 'fuel' && !form.big) {
     const size = out.tank === 2 ? V().tankSize2 : V().tankSize;
-    if (size && out.l > size * 1.1) { form.big = true; return showErr(`In den Tank passen laut Fahrzeug nur ${fmt(size, 1, 0)} ${unit(out.tank)}. Stimmt die Menge? Zum Übernehmen noch einmal speichern.`); }
+    if (size && out.l > size * (unit(out.tank) === 'kWh' ? 1.3 : 1.1)) { form.big = true; return showErr(`In den ${unit(out.tank) === 'kWh' ? 'Akku' : 'Tank'} passen laut Fahrzeug nur ${fmt(size, 1, 0)} ${unit(out.tank)}. Stimmt die Menge? Zum Übernehmen noch einmal speichern.`); }
   }
   if (['fuel', 'wash', 'cost'].includes(kind) && out.odo && !form.warned) {
     const pts = L.odoPoints(E().filter(e => e.id !== rec.id), { ...V(), live: null }), lo = Math.max(0, ...pts.filter(p => p.d < out.d).map(p => p.odo)), hi = Math.min(Infinity, ...pts.filter(p => p.d > out.d).map(p => p.odo));

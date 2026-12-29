@@ -63,6 +63,12 @@
       },
       "adblue_range": {
         "name": "AdBlue range"
+      },
+      "battery_level": {
+        "name": "Battery level"
+      },
+      "range": {
+        "name": "Range"
       }
     }
   }

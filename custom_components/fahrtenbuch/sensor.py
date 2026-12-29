@@ -13,7 +13,7 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import UnitOfLength
+from homeassistant.const import PERCENTAGE, UnitOfLength
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -95,6 +95,14 @@ def _has_adblue(vehicle: dict[str, Any]) -> bool:
     return vehicle.get("fuel2") == calc.ADBLUE and bool(vehicle.get("tankSize2"))
 
 
+def _is_electric(vehicle: dict[str, Any]) -> bool:
+    return vehicle.get("fuel") == calc.ELECTRIC
+
+
+def _has_level(vehicle: dict[str, Any]) -> bool:
+    return bool(vehicle.get("tankSize") or vehicle.get("fuelEntity"))
+
+
 def _day_start(now: datetime) -> datetime:
     return now.replace(hour=0, minute=0, second=0, microsecond=0)
 
@@ -160,7 +168,28 @@ SENSORS = (
         suggested_display_precision=0,
         value=_tank(1, "l"),
         unit=lambda u: u,
-        needed=lambda vehicle: bool(vehicle.get("tankSize")),
+        needed=lambda vehicle: bool(vehicle.get("tankSize")) and not _is_electric(vehicle),
+    ),
+    BookSensorDescription(
+        key="battery_level",
+        translation_key="battery_level",
+        device_class=SensorDeviceClass.BATTERY,
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        value=_tank(1, "pct"),
+        needed=lambda vehicle: _is_electric(vehicle) and _has_level(vehicle),
+    ),
+    BookSensorDescription(
+        key="range",
+        translation_key="range",
+        device_class=SensorDeviceClass.DISTANCE,
+        native_unit_of_measurement=UnitOfLength.KILOMETERS,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        value=_tank(1, "range"),
+        needed=lambda vehicle: bool(vehicle.get("rangeEntity"))
+        or (_is_electric(vehicle) and _has_level(vehicle)),
     ),
     BookSensorDescription(
         key="adblue_level",

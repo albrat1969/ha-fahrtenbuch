@@ -63,6 +63,12 @@
       },
       "adblue_range": {
         "name": "AdBlue-Reichweite"
+      },
+      "battery_level": {
+        "name": "Akkustand"
+      },
+      "range": {
+        "name": "Reichweite"
       }
     }
   }
