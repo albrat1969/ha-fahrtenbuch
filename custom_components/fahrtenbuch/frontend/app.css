@@ -5,6 +5,7 @@
 :root{color-scheme:light dark;--bg:light-dark(#fff,#16181a);--ink:light-dark(#17191b,#f1f1ee);--mute:light-dark(#5a5f64,#a9aeb2);--line:light-dark(#dfe1e2,#34383b);--soft:light-dark(#f2f3f2,#212427);
 --sign:light-dark(#ffcf0d,#f0c000);--act:light-dark(#0b57b0,#8bbcff);--onact:light-dark(#fff,#0c1a2c);--bad:light-dark(#b3201f,#ff9088);--warn:light-dark(#8a4b00,#ffb765);
 --s0:light-dark(#257de0,#338ced);--s1:light-dark(#f47230,#e76624);--s2:light-dark(#00b894,#00a888);--s3:light-dark(#f2a600,#d28e05);
+--go:#1a8f4c;--stop:#c9302c;
 --head:"Barlow Semi Condensed","Arial Narrow",sans-serif}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -80,6 +81,7 @@ dialog::backdrop{background:#000a}
 .sh{position:sticky;top:0;background:var(--bg);display:flex;justify-content:space-between;align-items:center;padding:14px 8px 10px 20px;z-index:1}
 .sh h2{margin:0;font-size:26px}.x{width:48px;height:48px;display:grid;place-items:center}.x svg{width:24px;height:24px}
 .sb{padding:4px 20px 24px}
+fieldset{grid-column:1/-1;border:1px solid var(--line);border-radius:10px;margin:0;padding:6px 14px 12px;min-width:0}legend{font-weight:600;padding:0 6px}fieldset .note{margin:4px 0 6px}
 form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 12px}
 form>*{grid-column:1/-1}form>.half{grid-column:span 1}
 label{display:block;font-weight:500;font-size:15px}
@@ -111,3 +113,5 @@ input:not([type=checkbox]):not([type=file]),select,textarea{display:block;width:
 .run{background:var(--ink);color:var(--bg);border-radius:12px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:22px}
 .run strong{display:block}
 @media(prefers-reduced-motion:no-preference){dialog[open]{animation:up .18s ease-out}@keyframes up{from{transform:translateY(24px);opacity:0}}}
+
+.map{height:min(46vh,340px);border-radius:10px;overflow:hidden;isolation:isolate;background:var(--soft);font:inherit}.map+.leg{margin:8px 0 16px}

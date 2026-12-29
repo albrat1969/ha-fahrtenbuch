@@ -47,6 +47,16 @@ L.nextFixed = f => {
   return null;
 };
 
+// Strecke auspacken (Google-Polyline, 5 Nachkommastellen), Gegenstück zu track.py
+L.track = s => {
+  const out = [], pos = [0, 0]; let v = 0, shift = 0, k = 0;
+  for (const c of s || '') {
+    const b = c.charCodeAt(0) - 63; v += (b & 31) * 2 ** shift; shift += 5;
+    if (b < 32) { pos[k] += v % 2 ? -(v + 1) / 2 : v / 2; v = shift = 0; if (k) out.push([pos[0] / 1e5, pos[1] / 1e5]); k ^= 1; }
+  }
+  return out;
+};
+
 const byDate = (a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : (a.odo || 0) - (b.odo || 0);
 L.byDate = byDate;
 

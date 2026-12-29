@@ -8,6 +8,8 @@ Tank- und Fahrtenbuch als eigene Seite in der Seitenleiste von Home Assistant.
 - Vorrat und Reichweite für Kraftstoff und AdBlue, gerechnet mit der Tankgröße
 - Kilometerstand und Tankfüllstand direkt aus dem Auto, zum Beispiel über die [Škoda-Integration](https://www.home-assistant.io/integrations/skoda/) von Home Assistant
 - Fahrten von Hand oder automatisch über Bluetooth/Android Auto und den Standort des Handys
+- Karte mit der gefahrenen Strecke bei automatisch erkannten Fahrten
+- Zugriff je Fahrzeug für ausgewählte Benutzer von Home Assistant
 - Erinnerungen nach Datum oder Kilometerstand als Benachrichtigung am Handy
 - Sensoren je Fahrzeug, zum Beispiel Kilometerstand, Verbrauch und Kosten
 - Export und Import als ZIP und CSV, auch aus Fuelio
@@ -26,10 +28,16 @@ Benötigt Home Assistant 2026.12 oder neuer.
 
 Alle Einträge und Belege liegen nur in deinem Home Assistant (`.storage/fahrtenbuch` und `fahrtenbuch/belege` im Konfigurationsordner) und sind Teil der normalen Sicherung. Dieses Repository enthält nur den Programmcode.
 
+## Zugriff
+
+Administratoren haben immer Zugriff auf alle Fahrzeuge. Andere Benutzer sehen und bearbeiten nur Fahrzeuge, die beim Fahrzeug für sie freigegeben sind. Die Sensoren eines Fahrzeugs sind in Home Assistant für alle Benutzer sichtbar, lassen sich aber je Fahrzeug abschalten.
+
+Die Kartenbilder stammen von OpenStreetMap und werden über Home Assistant geladen.
+
 ## Hinweis
 
 Automatisch erkannte Fahrten sind eine Näherung aus den Standorten des Handys und kein Fahrtenbuch im steuerrechtlichen Sinn.
 
 ## Lizenz
 
-MIT, siehe [LICENSE](LICENSE). Enthält [fflate](https://github.com/101arrowz/fflate) (MIT) und die Schrift Barlow (SIL Open Font License, siehe `frontend/fonts/OFL.txt`).
+MIT, siehe [LICENSE](LICENSE). Enthält [Leaflet](https://leafletjs.com) (BSD-2-Clause), [fflate](https://github.com/101arrowz/fflate) (MIT) und die Schrift Barlow (SIL Open Font License, siehe `frontend/fonts/OFL.txt`).

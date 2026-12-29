@@ -20,11 +20,12 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, Unauthorized
 
 from . import drive
-from .book import Book
+from .access import Access, file_ids
 from .const import (
     CONF_ADMIN_ONLY,
     DOMAIN,
     EXT_MIME,
+    LINKED,
     MAX_DOWNLOAD,
     MAX_FILE,
     MIME_EXT,
@@ -37,22 +38,28 @@ if TYPE_CHECKING:
 
 CHUNK = 256 * 1024
 SAFE = {"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600"}
-_TEMP: OrderedDict[str, tuple[str, bytes]] = OrderedDict()
+_TEMP: OrderedDict[str, tuple[str, str, bytes]] = OrderedDict()
 
 
-def _entry(hass: HomeAssistant, user: User | None) -> FahrtenbuchEntry:
-    """Geladene Integration liefern und die Berechtigung prüfen."""
-    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+def _access(hass: HomeAssistant, user: User | None, admin: bool = False) -> Access:
+    """Sicht des Benutzers liefern und die Berechtigung prüfen."""
+    entries: list[FahrtenbuchEntry] = hass.config_entries.async_loaded_entries(DOMAIN)
     if not entries:
         raise HomeAssistantError("Das Fahrtenbuch ist nicht geladen.")
-    if user is None or (entries[0].options.get(CONF_ADMIN_ONLY, True) and not user.is_admin):
+    if user is None:
         raise Unauthorized
-    return entries[0]
+    entry = entries[0]
+    access = Access(
+        entry.runtime_data.book, user, entry.options.get(CONF_ADMIN_ONLY, True)
+    )
+    if not access.may_open() or (admin and not access.admin):
+        raise Unauthorized
+    return access
 
 
-def _book(request: web.Request) -> Book:
+def _from(request: web.Request, admin: bool = False) -> Access:
     try:
-        return _entry(request.app[KEY_HASS], request.get(KEY_HASS_USER)).runtime_data.book
+        return _access(request.app[KEY_HASS], request.get(KEY_HASS_USER), admin)
     except Unauthorized as err:
         raise web.HTTPForbidden from err
     except HomeAssistantError as err:
@@ -87,7 +94,7 @@ class UploadView(HomeAssistantView):
 
     async def post(self, request: web.Request) -> web.Response:
         """Beleg aus dem Anfragekörper speichern."""
-        book = _book(request)
+        book = _from(request).book
         body = bytearray()
         async for chunk in request.content.iter_chunked(CHUNK):
             body.extend(chunk)
@@ -116,7 +123,10 @@ class FileView(HomeAssistantView):
         self, request: web.Request, file_id: str, mode: str, filename: str
     ) -> web.StreamResponse:
         """Beleg ausliefern."""
-        book = _book(request)
+        access = _from(request)
+        book = access.book
+        if not access.may_read_file(file_id):
+            raise web.HTTPNotFound
         path = await book.hass.async_add_executor_job(book.file_path, file_id)
         if path is None:
             raise web.HTTPNotFound
@@ -131,16 +141,17 @@ class FileView(HomeAssistantView):
 
 
 class ExportView(HomeAssistantView):
-    """Alles als ZIP."""
+    """Alles, was der Benutzer sehen darf, als ZIP."""
 
     url = "/api/fahrtenbuch/export/{filename}"
     name = "api:fahrtenbuch:export"
 
     async def get(self, request: web.Request, filename: str) -> web.StreamResponse:
         """ZIP erstellen und senden."""
-        book = _book(request)
+        access = _from(request)
+        book = access.book
         run = book.hass.async_add_executor_job
-        target: Path = await run(book.build_zip, book.snapshot())
+        target: Path = await run(book.build_zip, access.snapshot())
         try:
             response = web.StreamResponse(
                 headers={
@@ -173,20 +184,20 @@ class TempView(HomeAssistantView):
 
     async def post(self, request: web.Request, filename: str) -> web.Response:
         """Datei kurz im Arbeitsspeicher ablegen."""
-        _book(request)
+        user = _from(request).user
         body = await request.read()
         key = uuid.uuid4().hex
-        _TEMP[key] = (filename, body)
+        _TEMP[key] = (user.id, filename, body)
         while len(_TEMP) > 4:
             _TEMP.popitem(last=False)
         return self.json({"path": f"/api/fahrtenbuch/temp/{key}"})
 
     async def get(self, request: web.Request, filename: str) -> web.Response:
         """Abgelegte Datei senden."""
-        _book(request)
-        if (found := _TEMP.get(filename)) is None:
+        user = _from(request).user
+        if (found := _TEMP.get(filename)) is None or found[0] != user.id:
             raise web.HTTPNotFound
-        name, body = found
+        _, name, body = found
         return web.Response(
             body=body,
             headers={
@@ -205,7 +216,7 @@ class DriveView(HomeAssistantView):
 
     async def get(self, request: web.Request, file_id: str) -> web.StreamResponse:
         """Datei durchreichen."""
-        book = _book(request)
+        book = _from(request, admin=True).book
         if not re.fullmatch(r"[\w-]{5,200}", file_id, re.ASCII):
             raise web.HTTPNotFound
         try:
@@ -233,15 +244,38 @@ def ws_subscribe(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Gesamten Stand senden, danach nur noch Änderungen."""
-    book = _entry(hass, connection.user).runtime_data.book
+    access = _access(hass, connection.user)
+    allowed: set[str] = set()
+    # Was der Benutzer schon kennt, damit auch Löschungen nur dann gemeldet werden
+    known: set[tuple[str, str]] = set()
+
+    @callback
+    def send_full() -> None:
+        nonlocal allowed, known
+        allowed = access.vehicles()
+        full = access.snapshot()
+        known = {(table, key) for table, rows in full.items() for key in rows}
+        role = {"admin": access.admin, "adminOnly": access.admin_only}
+        connection.send_event(msg["id"], {"full": full, "role": role})
 
     @callback
     def forward(table: str, items: dict[str, Any]) -> None:
-        connection.send_event(msg["id"], {"table": table, "items": items})
+        if access.admin:
+            connection.send_event(msg["id"], {"table": table, "items": items})
+            return
+        if table == "vehicles" and access.vehicles() != allowed:
+            send_full()
+            return
+        out = access.view(table, items, allowed)
+        gone = {key: None for key in items if key not in out and (table, key) in known}
+        known.update((table, key) for key in out)
+        known.difference_update((table, key) for key in gone)
+        if out or gone:
+            connection.send_event(msg["id"], {"table": table, "items": out | gone})
 
-    connection.subscriptions[msg["id"]] = book.async_listen(forward)
+    connection.subscriptions[msg["id"]] = access.book.async_listen(forward)
     connection.send_result(msg["id"])
-    connection.send_event(msg["id"], {"full": book.data})
+    send_full()
 
 
 @websocket_api.websocket_command(
@@ -256,7 +290,7 @@ def ws_write(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Datensätze speichern oder löschen."""
-    _entry(hass, connection.user).runtime_data.book.async_write(msg["table"], msg["items"])
+    _access(hass, connection.user).write(msg["table"], msg["items"])
     connection.send_result(msg["id"])
 
 
@@ -266,8 +300,13 @@ async def ws_files(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Kennungen der vorhandenen Belege."""
-    book = _entry(hass, connection.user).runtime_data.book
-    connection.send_result(msg["id"], await hass.async_add_executor_job(book.file_ids))
+    access = _access(hass, connection.user)
+    found = await hass.async_add_executor_job(access.book.file_ids)
+    if not access.admin:
+        seen = access.snapshot()
+        mine = {item for table in LINKED for item in file_ids(seen[table].values())}
+        found = [item for item in found if item in mine]
+    connection.send_result(msg["id"], found)
 
 
 @websocket_api.websocket_command(
@@ -281,14 +320,14 @@ async def ws_drive(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Google Drive: Status, sichern, Sicherungen auflisten."""
-    book = _entry(hass, connection.user).runtime_data.book
+    access = _access(hass, connection.user, admin=msg["action"] != "status")
     result: Any = None
     if msg["action"] == "status":
-        result = drive.available(hass)
+        result = access.admin and drive.available(hass)
     elif msg["action"] == "list":
         result = await drive.async_list(hass)
     else:
-        await drive.async_save(hass, book)
+        await drive.async_save(hass, access.book)
     connection.send_result(msg["id"], result)
 
 
@@ -298,7 +337,7 @@ async def ws_test_notify(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Probenachricht an die gewählten Geräte."""
-    book = _entry(hass, connection.user).runtime_data.book
+    book = _access(hass, connection.user, admin=True).book
     await async_send(hass, book, "Fahrtenbuch", "So sehen deine Erinnerungen aus.")
     connection.send_result(msg["id"])
 

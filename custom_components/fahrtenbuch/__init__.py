@@ -20,6 +20,7 @@ from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
 from . import drive, web
+from .access import panel_for_admins_only
 from .book import Book
 from .car import CarData
 from .const import CONF_ADMIN_ONLY, DOMAIN, PANEL_URL
@@ -65,13 +66,37 @@ async def async_setup_entry(hass: HomeAssistant, entry: FahrtenbuchEntry) -> boo
     car = CarData(hass, book)
     entry.async_on_unload(car.stop)
 
+    admin_only = entry.options.get(CONF_ADMIN_ONLY, True)
+    shown_to_admins: bool | None = None
+
+    async def show_panel() -> None:
+        """Seite in der Seitenleiste anmelden, passend zu den Freigaben."""
+        nonlocal shown_to_admins
+        shown_to_admins = panel_for_admins_only(book, admin_only)
+        frontend.async_remove_panel(hass, PANEL_URL, warn_if_unknown=False)
+        await panel_custom.async_register_panel(
+            hass,
+            frontend_url_path=PANEL_URL,
+            webcomponent_name="fahrtenbuch-panel",
+            sidebar_title="Fahrtenbuch",
+            sidebar_icon="mdi:car-clock",
+            module_url=f"{hass.data[DOMAIN]}/panel.js",
+            require_admin=shown_to_admins,
+            config={"base": hass.data[DOMAIN]},
+        )
+
     @callback
     def changed(table: str, items: dict) -> None:
         if table == "vehicles":
             trips.sync()
             car.sync()
+            if panel_for_admins_only(book, admin_only) != shown_to_admins:
+                entry.async_create_task(hass, show_panel())
             registry = dr.async_get(hass)
             gone = {(DOMAIN, key) for key, rec in items.items() if rec is None}
+            gone |= {
+                (DOMAIN, key) for key, rec in items.items() if rec and rec.get("noSensors")
+            }
             for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
                 if device.identifiers & gone:
                     registry.async_remove_device(device.id)
@@ -105,16 +130,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: FahrtenbuchEntry) -> boo
     entry.async_on_unload(async_track_time_change(hass, morning, 9, 0, 0))
     entry.async_on_unload(async_track_time_change(hass, night, 3, 40, 0))
 
-    await panel_custom.async_register_panel(
-        hass,
-        frontend_url_path=PANEL_URL,
-        webcomponent_name="fahrtenbuch-panel",
-        sidebar_title="Fahrtenbuch",
-        sidebar_icon="mdi:car-clock",
-        module_url=f"{hass.data[DOMAIN]}/panel.js",
-        require_admin=entry.options.get(CONF_ADMIN_ONLY, True),
-        config={"base": hass.data[DOMAIN]},
-    )
+    await show_panel()
     entry.async_on_unload(lambda: frontend.async_remove_panel(hass, PANEL_URL))
     entry.async_on_unload(entry.add_update_listener(_reload))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

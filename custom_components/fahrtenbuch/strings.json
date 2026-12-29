@@ -8,7 +8,7 @@
           "admin_only": "Administrators only"
         },
         "data_description": {
-          "admin_only": "Only administrators can open the page and read the data."
+          "admin_only": "Applies to vehicles without their own user selection. Each vehicle can be shared with individual users on the Fahrtenbuch page."
         }
       }
     },
@@ -24,7 +24,7 @@
           "admin_only": "Administrators only"
         },
         "data_description": {
-          "admin_only": "Only administrators can open the page and read the data."
+          "admin_only": "Applies to vehicles without their own user selection. Each vehicle can be shared with individual users on the Fahrtenbuch page."
         }
       }
     }

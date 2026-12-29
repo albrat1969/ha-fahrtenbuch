@@ -22,6 +22,7 @@ from homeassistant.util.location import distance
 
 from .book import Book
 from .calc import live_odo
+from .track import extend, simplify
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -131,6 +132,7 @@ class TripWatcher:
                     "auto": True,
                     "autoKm": 0,
                     "autoPos": pos,
+                    "track": extend("", None, pos) if pos else None,
                     "odo0": self._odometer(),
                     "files": [],
                 }
@@ -144,11 +146,15 @@ class TripWatcher:
             return rec
         last = rec.get("autoPos")
         if not last:
-            return rec | {"autoPos": pos}
+            return rec | {"autoPos": pos, "track": extend("", None, pos)}
         metres = distance(last[0], last[1], pos[0], pos[1]) or 0
         if metres < MIN_STEP:
             return rec
-        return rec | {"autoPos": pos, "autoKm": (rec.get("autoKm") or 0) + metres / 1000}
+        return rec | {
+            "autoPos": pos,
+            "autoKm": (rec.get("autoKm") or 0) + metres / 1000,
+            "track": extend(rec["track"], last, pos) if rec.get("track") else None,
+        }
 
     @callback
     def _moved(self) -> None:
@@ -170,6 +176,7 @@ class TripWatcher:
         drop = ("autoKm", "autoPos", "auto")
         done = {k: v for k, v in rec.items() if k not in drop}
         done |= {
+            "track": simplify(rec["track"]) if rec.get("track") else None,
             "end": self._ended,
             "to": self._place()[1],
             "km": km,

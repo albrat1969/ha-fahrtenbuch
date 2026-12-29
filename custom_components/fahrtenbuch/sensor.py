@@ -210,12 +210,15 @@ async def async_setup_entry(
         if table != "vehicles":
             return
         vehicles = book.data["vehicles"]
-        known.difference_update([item for item in known if item[0] not in vehicles])
+        hidden = {key for key, rec in vehicles.items() if rec.get("noSensors")}
+        known.difference_update(
+            [item for item in known if item[0] not in vehicles or item[0] in hidden]
+        )
         new = [
             (key, desc)
             for key, rec in vehicles.items()
             for desc in SENSORS
-            if (key, desc.key) not in known and desc.needed(rec)
+            if key not in hidden and (key, desc.key) not in known and desc.needed(rec)
         ]
         known.update((key, desc.key) for key, desc in new)
         if new:

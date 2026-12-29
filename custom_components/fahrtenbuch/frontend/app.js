@@ -28,7 +28,7 @@ const VIEWS = { uebersicht: ['Übersicht', 'home'], verlauf: ['Verlauf', 'log'],
 const S = { vehicles: {}, fixed: {}, reminders: {}, docs: {}, settings: {}, entries: {} };
 const TABLES = [...Object.keys(S)];
 const host = window.frameElement?.host;
-let ready = false, driveOn = false;
+let ready = false, driveOn = false, role = { admin: false, adminOnly: true }, people = [];
 let failure = '', view = 'uebersicht', filter = 'all', query = '', limit = 80, period = '12', form = null, undo = null;
 const pref = { get: k => { try { return localStorage.getItem('fb-' + k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem('fb-' + k, v); } catch { } } };
 let cur = pref.get('vehicle');
@@ -62,6 +62,7 @@ const download = path => { const l = document.createElement('a'); l.href = path;
 const ofV = t => Object.values(S[t]).filter(r => r.v === cur);
 const E = () => ofV('entries');
 const V = () => S.vehicles[cur];
+const mayAdd = () => role.admin || !role.adminOnly;
 const isAd = tank => tank === 2 && V()?.fuel2 === L.ADBLUE;
 const unit = (tank = 1) => ((tank === 2 ? V()?.fuel2 : V()?.fuel) === 'Strom' ? 'kWh' : (tank === 2 ? V()?.fuel2 : V()?.fuel) === 'Erdgas (CNG)' ? 'kg' : 'l');
 const odoNow = () => L.lastOdo(E(), V());
@@ -69,9 +70,11 @@ const odoNow = () => L.lastOdo(E(), V());
 async function connect() {
   const take = (t, items) => { for (const [id, r] of Object.entries(items)) if (r) S[t][id] = { ...r, id }; else delete S[t][id]; };
   await host.hass.connection.subscribeMessage(m => {
+    if (m.role) role = m.role;
     if (m.full) { for (const t of TABLES) { S[t] = {}; take(t, m.full[t] || {}); } ready = true; } else take(m.table, m.items);
     paint();
   }, { type: 'fahrtenbuch/subscribe' });
+  if (role.admin) people = (await ws({ type: 'config/auth/list' }).catch(() => [])).filter(u => u.is_active && !u.system_generated).map(u => ({ id: u.id, name: u.name || u.username || 'Ohne Namen', admin: u.is_owner || u.group_ids.includes('system-admin') }));
 }
 let raf = 0;
 const paint = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(render); };
@@ -103,7 +106,7 @@ function row(e, cons) {
   let ic = e.k, t, s, a, b = '';
   if (e.k === 'fuel') { t = e.station || e.ft || 'Tanken'; const c = cons[e.id], u = unit(e.tank); s = `${e.ft === L.ADBLUE && e.station ? 'AdBlue · ' : ''}${fmt(e.l, 2)} ${u}${e.ppl ? ` zu ${fmt(e.ppl, 3)} €` : ''}${e.full ? '' : ' · teilgetankt'}`; a = eur(e.total); b = c ? usage(c.per100, e.tank) : e.odo ? fmt(e.odo) + ' km' : ''; }
   else if (e.k === 'cost') { ic = e.cat === WASH ? 'wash' : 'cost'; t = e.title || e.cat; s = e.title && e.title !== e.cat ? e.cat : e.note || ''; a = (e.income ? '+' : '') + eur(e.amount); b = e.odo ? fmt(e.odo) + ' km' : ''; }
-  else if (e.k === 'trip') { t = [e.from, e.to].filter(Boolean).join(' – ') || e.title || 'Fahrt'; s = [L.PURPOSE[e.purpose], e.from || e.to ? e.title : ''].filter(Boolean).join(' · '); a = e.open ? 'offen' : fmt(e.km, 1, 0) + ' km'; b = tm(e.d) + (e.end ? '–' + tm(e.end) : ''); }
+  else if (e.k === 'trip') { t = [e.from, e.to].filter(Boolean).join(' – ') || e.title || 'Fahrt'; s = [L.PURPOSE[e.purpose], e.from || e.to ? e.title : ''].filter(Boolean).join(' · '); if (e.track) s += (s ? ' · ' : '') + 'mit Karte'; a = e.open ? 'offen' : fmt(e.km, 1, 0) + ' km'; b = tm(e.d) + (e.end ? '–' + tm(e.end) : ''); }
   else { ic = 'fixed'; t = e.title; s = e.cat || 'Fixkosten'; a = eur(e.amount); }
   return `<li><button class="row" data-a="edit" data-t="${e.k ? 'entries' : 'fixed'}" data-id="${esc(e.id)}">${icon(ic)}<span><strong>${esc(t)}</strong><small>${dt(e.day || e.d)}${s ? ' · ' + esc(s) : ''}${clip}</small></span><span class="amt">${a}<small>${b}</small></span></button></li>`;
 }
@@ -178,12 +181,12 @@ const PAGES = {
     return `<div class="in"><h2>Fixkosten</h2>${fx.length ? `<p class="note">Zusammen ${eur(perM)} im Monat</p><ul class="list">${fx.map(f => { const n = f.start && L.nextFixed(f); return `<li><button class="row" data-a="edit" data-t="fixed" data-id="${esc(f.id)}">${icon('fixed')}<span><strong>${esc(f.title)}</strong><small>${EVERY[f.every] || ''}${n ? ', nächste am ' + dt(n) : ', beendet'}</small></span><span class="amt">${eur(f.amount)}</span></button></li>`; }).join('')}</ul>` : '<p class="note">Versicherung, Leasing oder Stellplatz einmal anlegen. Die App bucht den Betrag dann jeden Monat selbst.</p>'}<div class="btns"><button class="btn alt" data-a="new" data-k="fixed">Fixkosten anlegen</button></div>
       <h2>Erinnerungen</h2>${rem.length ? `<ul class="list">${rem.map(([r, s]) => remRow(r, s)).join('')}</ul>` : '<p class="note">Nach Datum oder Kilometerstand, zum Beispiel für Service, Pickerl oder Reifenwechsel.</p>'}<div class="btns"><button class="btn alt" data-a="new" data-k="rem">Erinnerung anlegen</button></div>
       <h2>Unterwegs</h2><div class="btns"><button class="btn alt" data-a="calc">Spritrechner</button><a class="btn alt" style="text-decoration:none" href="https://www.google.com/maps/search/Tankstelle" target="_blank" rel="noopener">Tankstellen in der Nähe</a></div>
-      <h2>Benachrichtigungen</h2>${phones.length ? `<p class="note">Fällige Erinnerungen gehen um 9 Uhr an diese Geräte:</p>${phones.map(p => `<label class="chk"><input type="checkbox" id="n-${esc(p.entity_id)}" data-notify="${esc(p.entity_id)}" ${st.notify?.includes(p.entity_id) ? 'checked' : ''}>${esc(p.attributes.friendly_name || p.entity_id)}</label>`).join('')}${st.notify?.length ? '<div class="btns"><button class="btn alt" data-a="testnotify">Probenachricht senden</button></div>' : ''}` : '<p class="note">Sobald die Home-Assistant-App auf deinem Handy angemeldet ist, kannst du es hier auswählen.</p>'}
+      ${!role.admin ? '' : `<h2>Benachrichtigungen</h2>${phones.length ? `<p class="note">Fällige Erinnerungen gehen um 9 Uhr an diese Geräte:</p>${phones.map(p => `<label class="chk"><input type="checkbox" id="n-${esc(p.entity_id)}" data-notify="${esc(p.entity_id)}" ${st.notify?.includes(p.entity_id) ? 'checked' : ''}>${esc(p.attributes.friendly_name || p.entity_id)}</label>`).join('')}${st.notify?.length ? '<div class="btns"><button class="btn alt" data-a="testnotify">Probenachricht senden</button></div>' : ''}` : '<p class="note">Sobald die Home-Assistant-App auf deinem Handy angemeldet ist, kannst du es hier auswählen.</p>'}
       <h2>Sicherung</h2><p class="note">Alle Daten und Belege sind in jedem Backup von Home Assistant enthalten.${st.lastBackup ? ` Eigene Sicherung zuletzt am ${dt(st.lastBackup)}.` : ''}</p>
-      ${driveOn ? `<div class="btns"><button class="btn" data-a="drivesave">Auf Google Drive sichern</button><button class="btn alt" data-a="drivelist">Aus Drive importieren</button></div><label class="chk"><input id="auto" type="checkbox" ${st.auto ? 'checked' : ''}>Jede Woche automatisch auf Google Drive sichern</label>` : '<p class="note">Zum direkten Sichern auf Google Drive richte in Home Assistant die Integration Google Drive ein. Ohne sie lädst du die ZIP-Datei herunter und legst sie selbst in Drive ab. Beim Importieren kannst du im Auswahlfenster vom Handy Google Drive öffnen.</p>'}
+      ${driveOn ? `<div class="btns"><button class="btn" data-a="drivesave">Auf Google Drive sichern</button><button class="btn alt" data-a="drivelist">Aus Drive importieren</button></div><label class="chk"><input id="auto" type="checkbox" ${st.auto ? 'checked' : ''}>Jede Woche automatisch auf Google Drive sichern</label>` : '<p class="note">Zum direkten Sichern auf Google Drive richte in Home Assistant die Integration Google Drive ein. Ohne sie lädst du die ZIP-Datei herunter und legst sie selbst in Drive ab. Beim Importieren kannst du im Auswahlfenster vom Handy Google Drive öffnen.</p>'}`}
       <h2>Export und Import als Datei</h2><div class="btns"><button class="btn alt" data-a="zip">Alles als ZIP</button><button class="btn alt" data-a="csv">Kosten für Excel</button><button class="btn alt" data-a="tripcsv">Fahrten für Excel</button><button class="btn alt" data-a="fuelio">Fuelio-Datei</button>
       <label class="btn pick">Datei importieren<input id="imp" type="file" accept=".zip,.json,.csv,application/zip,application/json,text/csv"></label></div><p class="note">Importieren kannst du eine eigene Sicherung oder eine Fuelio-Datei (CSV oder ZIP).</p>
-      <h2>Fahrzeuge</h2>${!V().odoEntity && odoSensors().length ? '<p class="note">Dein Auto meldet einen Kilometerstand. Wähl ihn beim Fahrzeug aus, dann trägt ihn das Fahrtenbuch selbst ein.</p>' : ''}<div class="btns"><button class="btn alt" data-a="edit" data-t="vehicles" data-id="${esc(cur)}">Dieses Fahrzeug bearbeiten</button><button class="btn alt" data-a="new" data-k="vehicle">Weiteres Fahrzeug</button></div></div>`;
+      <h2>Fahrzeuge</h2>${!V().odoEntity && odoSensors().length ? '<p class="note">Dein Auto meldet einen Kilometerstand. Wähl ihn beim Fahrzeug aus, dann trägt ihn das Fahrtenbuch selbst ein.</p>' : ''}<div class="btns"><button class="btn alt" data-a="edit" data-t="vehicles" data-id="${esc(cur)}">Dieses Fahrzeug bearbeiten</button>${mayAdd() ? '<button class="btn alt" data-a="new" data-k="vehicle">Weiteres Fahrzeug</button>' : ''}</div></div>`;
   },
 };
 const EVERY = { 1: 'Monatlich', 2: 'Alle 2 Monate', 3: 'Vierteljährlich', 6: 'Halbjährlich', 12: 'Jährlich' };
@@ -200,7 +203,7 @@ function render() {
   document.documentElement.dataset.theme = host?.hass?.themes?.darkMode ? 'dark' : 'light';
   if (failure) { m.innerHTML = `<p class="empty err">${esc(failure)}</p>`; return; }
   if (!V()) {
-    m.innerHTML = loaded() ? `<div class="in"><h2>Dein Auto anlegen</h2><p>Leg dein Fahrzeug an oder übernimm deine Daten aus Fuelio.</p><div class="btns"><button class="btn" data-a="new" data-k="vehicle">Fahrzeug anlegen</button><label class="btn alt pick">Fuelio-Datei oder Sicherung<input id="imp" type="file" accept=".zip,.json,.csv,application/zip,application/json,text/csv"></label></div><p class="note">Die Sicherung aus der bisherigen App ist die ZIP-Datei unter Mehr, Alles als ZIP. In Fuelio findest du die Datei unter Import/Export. Im Auswahlfenster vom Handy kannst du auch Google Drive öffnen.</p></div>`
+    m.innerHTML = loaded() && !role.admin && role.adminOnly ? '<p class="empty">Für dich ist noch kein Fahrzeug freigegeben. Ein Administrator kann das im Fahrtenbuch beim Fahrzeug einstellen.</p>' : loaded() ? `<div class="in"><h2>Dein Auto anlegen</h2><p>Leg dein Fahrzeug an oder übernimm deine Daten aus Fuelio.</p><div class="btns"><button class="btn" data-a="new" data-k="vehicle">Fahrzeug anlegen</button><label class="btn alt pick">Fuelio-Datei oder Sicherung<input id="imp" type="file" accept=".zip,.json,.csv,application/zip,application/json,text/csv"></label></div><p class="note">Die Sicherung aus der bisherigen App ist die ZIP-Datei unter Mehr, Alles als ZIP. In Fuelio findest du die Datei unter Import/Export. Im Auswahlfenster vom Handy kannst du auch Google Drive öffnen.</p></div>`
       : `<p class="empty">Daten werden geladen …</p>`; return;
   }
   const y = m.scrollTop, act = document.activeElement?.id === 'q', pos = act && $('#q').selectionStart, same = m.dataset.v === view + cur;
@@ -260,8 +263,9 @@ const F = {
   rem: { t: 'reminders', title: 'Erinnerung', fields: () => [['title', 'Woran erinnern?', 'text', { req: 1, ph: 'z. B. Pickerl' }], ['date', 'Fällig am', 'date', { half: 1 }], ['odo', 'oder bei km-Stand', 'int', { half: 1, hint: '' }], ['repM', 'Wiederholen nach Monaten', 'int', { half: 1, opt: 1 }], ['repKm', 'Wiederholen nach km', 'int', { half: 1, opt: 1 }], ['lead', 'Tage vorher anzeigen', 'int', { half: 1 }], ['leadKm', 'km vorher anzeigen', 'int', { half: 1 }], ['note', 'Notiz', 'area']] },
   doc: { t: 'docs', title: 'Dokument', files: 'Datei oder Foto', fields: () => [['title', 'Bezeichnung', 'text', { req: 1, ph: 'z. B. Zulassungsschein' }], ['cat', 'Art', 'sel', { half: 1, o: ['Zulassung', 'Versicherung', 'Prüfgutachten', 'Kaufvertrag', 'Leasing & Kredit', 'Garantie', 'Service', 'Sonstiges'] }], ['until', 'Gültig bis', 'date', { half: 1, opt: 1 }], ['note', 'Notiz', 'area']] },
   vehicle: { t: 'vehicles', title: 'Fahrzeug', fields: r => [['name', 'Name', 'text', { req: 1, half: 1, ph: 'z. B. Golf' }], ['plate', 'Kennzeichen', 'text', { half: 1 }], ['fuel', 'Kraftstoff', 'sel', { half: 1, o: L.FUELS.filter(f => f !== L.ADBLUE) }], ['fuel2', 'Zweiter Tank', 'sel', { half: 1, o: [['', 'keiner'], ...L.FUELS] }], ['odo', 'Kilometerstand', 'int', { half: 1, hint: 'beim Anlegen' }], ['tankSize', 'Tankgröße', 'dec', { half: 1, dg: 1, hint: 'in Litern' }], ['tankSize2', 'Größe zweiter Tank', 'dec', { half: 1, dg: 1, hint: 'z. B. AdBlue, in Litern' }], ['make', 'Marke', 'text', { half: 1 }], ['model', 'Modell', 'text', { half: 1 }], ['year', 'Baujahr', 'year', { half: 1 }], ['vin', 'Fahrgestellnummer', 'text', { half: 1 }], ['note', 'Notiz', 'area'],
+    ...(role.admin ? [['users', 'Zugriff', 'users']] : []),
     ['odoEntity', 'Kilometerstand aus dem Auto', 'sel', { o: [['', 'keiner'], ...keep(odoSensors(), r.odoEntity)], hint: odoSensors().length ? 'Sensor deiner Auto-Integration' : 'Richte zuerst die Integration deines Autos ein, z. B. Škoda' }], ['fuelEntity', 'Tankfüllstand aus dem Auto', 'sel', { o: [['', 'keiner'], ...keep(fuelSensors(), r.fuelEntity)], hint: 'braucht die Tankgröße, um Liter anzuzeigen' }],
-    ['autoEntity', 'Fahrten automatisch erkennen, wenn verbunden', 'sel', { o: [['', 'aus'], ...keep(links(), r.autoEntity)], hint: 'Sensor „Bluetooth-Verbindung“ oder „Android Auto“ aus der Home-Assistant-App' }], ['autoDevice', 'Bluetooth-Name des Autos', 'text', { half: 1, list: btNames(), hint: 'nur bei Bluetooth' }], ['autoTracker', 'Standort von', 'sel', { half: 1, o: [['', 'keiner'], ...keep(trackers(), r.autoTracker)], hint: 'für die Strecke' }]] },
+    ['autoEntity', 'Fahrten automatisch erkennen, wenn verbunden', 'sel', { o: [['', 'aus'], ...keep(links(), r.autoEntity)], hint: 'Sensor „Bluetooth-Verbindung“ oder „Android Auto“ aus der Home-Assistant-App' }], ['autoDevice', 'Bluetooth-Name des Autos', 'text', { half: 1, list: btNames(), hint: 'nur bei Bluetooth' }], ['autoTracker', 'Standort von', 'sel', { half: 1, o: [['', 'keiner'], ...keep(trackers(), r.autoTracker)], hint: 'für Strecke und Karte' }]] },
 };
 const places = () => [...new Set(E().filter(e => e.k === 'trip').flatMap(e => [e.from, e.to]).filter(Boolean))].slice(0, 80);
 const named = s => [s.entity_id, s.attributes.friendly_name || s.entity_id];
@@ -281,20 +285,51 @@ function openForm(kind, rec, keep) {
   const f = F[kind], isNew = !rec.id;
   form = keep || { kind, rec, files: (rec.files || []).slice(), added: [], removed: [], touched: [], order: [], vals: null, warned: false };
   const fs = f.fields(rec);
-  $('#sheet').innerHTML = `<div class="sh"><h2>${isNew ? f.title : f.title + ' bearbeiten'}</h2><button class="x" data-a="close" aria-label="Schließen">${icon('x')}</button></div><div class="sb"><form id="form" novalidate>
+  $('#sheet').innerHTML = `<div class="sh"><h2>${isNew ? f.title : f.title + ' bearbeiten'}</h2><button class="x" data-a="close" aria-label="Schließen">${icon('x')}</button></div><div class="sb">${kind === 'trip' && rec.track ? '<div id="map" class="map" role="region" aria-label="Karte mit der gefahrenen Strecke"></div><p class="note leg"><span><i style="background:var(--go)"></i>Start</span><span><i style="background:var(--stop)"></i>Ziel</span></p>' : ''}<form id="form" novalidate>
     ${fs.map(([n, l, ty, o = {}]) => { const v = shown(rec[n], ty, o), i = `id="f-${n}" name="${n}"`, h = o.hint ?? (o.opt ? 'optional' : null), cl = o.half ? ' class="half"' : '';
       if (ty === 'chk') return `<label class="chk"><input type="checkbox" ${i} ${rec[n] ? 'checked' : ''}>${l}</label>`;
+      if (ty === 'users') return accessField(rec);
       const c = ty === 'sel' ? `<select ${i}>${opt(o.o, rec[n])}</select>` : ty === 'area' ? `<textarea ${i} rows="2">${esc(v)}</textarea>` : `<input ${i} value="${esc(v)}" ${ty === 'dt' ? 'type="datetime-local"' : ty === 'date' ? 'type="date"' : ['int', 'dec', 'money', 'year'].includes(ty) ? `type="text" inputmode="${ty === 'year' ? 'numeric' : 'decimal'}" autocomplete="off"` : `type="text"`} ${o.ph ? `placeholder="${esc(o.ph)}"` : ''} ${o.list ? `list="l-${n}"` : ''}>${o.list ? `<datalist id="l-${n}">${o.list.map(x => `<option value="${esc(x)}">`).join('')}</datalist>` : ''}`;
       return `<label${cl}>${l}${h != null ? `<small>${esc(h) || '&nbsp;'}</small>` : ''}${c}</label>`; }).join('')}
     ${f.files ? `<div><span style="font-weight:500;font-size:15px">${f.files}</span><div id="files" class="files"></div><label class="btn alt pick" style="margin-top:8px">${icon('clip')}Foto oder PDF anhängen<input id="up" type="file" accept="image/*,application/pdf" multiple></label></div>` : ''}
     <p id="ferr" class="err" role="alert" hidden></p>
-    <div class="save"><button class="btn" type="submit">Speichern</button>${kind === 'rem' && !isNew && !rec.done ? '<button class="btn alt" type="button" data-a="done">Erledigt</button>' : ''}${isNew ? '' : '<button class="btn bad" type="button" data-a="del">Löschen</button>'}</div>
+    <div class="save"><button class="btn" type="submit">Speichern</button>${kind === 'rem' && !isNew && !rec.done ? '<button class="btn alt" type="button" data-a="done">Erledigt</button>' : ''}${isNew || (kind === 'vehicle' && !role.admin) ? '' : '<button class="btn bad" type="button" data-a="del">Löschen</button>'}</div>
     ${kind === 'rem' && !isNew && rec.date ? '<button class="link" type="button" data-a="ics">In den Handy-Kalender übernehmen</button>' : ''}</form></div>`;
   if (form.vals) for (const [k, v] of Object.entries(form.vals)) { const el = $('#f-' + k); if (el) el.type === 'checkbox' ? el.checked = v : el.value = v; }
   drawFiles();
   if (!$('#sheet').open) $('#sheet').showModal();
   $('#sheet').scrollTop = 0;
+  if ($('#map')) drawMap($('#map'), L.track(rec.track), rec.open);
 }
+
+// ---------- Karte ----------
+let leaflet;
+const loadLeaflet = () => leaflet ||= new Promise((ok, bad) => {
+  const c = document.createElement('link'); c.rel = 'stylesheet'; c.href = 'leaflet.css';
+  const s = document.createElement('script'); s.src = 'leaflet.js'; s.onload = () => ok(window.L); s.onerror = () => { leaflet = null; bad(new Error('Die Karte konnte nicht geladen werden.')); };
+  document.head.append(c, s);
+});
+async function drawMap(el, pts, open) {
+  try {
+    // Kartenbilder kommen über Home Assistant selbst, der Browser fragt keinen fremden Dienst
+    const [G, { token }] = await Promise.all([loadLeaflet(), ws({ type: 'map_tiles/access_token' })]);
+    if (!el.isConnected || !pts.length) return;
+    const map = G.map(el, { attributionControl: true }), css = getComputedStyle(document.documentElement), col = n => css.getPropertyValue(n).trim();
+    map.attributionControl.setPrefix(false);
+    G.tileLayer(`/api/map_tiles/raster/{z}/{x}/{y}.png?token=${encodeURIComponent(token)}`, { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }).addTo(map);
+    G.polyline(pts, { color: '#fff', weight: 8, opacity: .9 }).addTo(map); G.polyline(pts, { color: '#1c5fb8', weight: 4 }).addTo(map);
+    const dot = (p, c, t) => G.circleMarker(p, { radius: 8, color: '#fff', weight: 3, fillColor: c, fillOpacity: 1 }).bindTooltip(t).addTo(map);
+    dot(pts[0], col('--go'), 'Start'); if (pts.length > 1) dot(pts.at(-1), col('--stop'), open ? 'Letzter Standort' : 'Ziel');
+    map.fitBounds(G.latLngBounds(pts), { padding: [24, 24], maxZoom: 16 });
+  } catch (e) { if (el.isConnected) { el.className = 'note'; el.textContent = say(e); } }
+}
+const accessField = rec => {
+  const own = Array.isArray(rec.users), some = people.filter(p => !p.admin), admins = people.filter(p => p.admin);
+  return `<fieldset><legend>Zugriff</legend><label>Wer darf dieses Fahrzeug sehen und bearbeiten?<select id="f-access" name="access">${opt([['', role.adminOnly ? 'Nur Administratoren' : 'Alle Benutzer'], ['some', 'Ausgewählte Benutzer']], own ? 'some' : '')}</select></label>
+    <div id="f-people"${own ? '' : ' hidden'}>${some.length ? some.map(p => `<label class="chk"><input type="checkbox" id="f-u_${esc(p.id)}" name="u_${esc(p.id)}" ${own && rec.users.includes(p.id) ? 'checked' : ''}>${esc(p.name)}</label>`).join('') : '<p class="note">Außer Administratoren gibt es noch keine Benutzer. Lege sie in Home Assistant unter Einstellungen, Personen an.</p>'}</div>
+    <p class="note">Administratoren haben immer Zugriff${admins.length ? ': ' + esc(admins.map(p => p.name).join(', ')) : ''}.</p>
+    <label class="chk"><input type="checkbox" id="f-noSensors" name="noSensors" ${rec.noSensors ? 'checked' : ''}>Keine Sensoren für dieses Fahrzeug anlegen</label><p class="note">Sensoren wie Kilometerstand und Kosten können in Home Assistant alle Benutzer sehen, auch ohne Zugriff auf das Fahrzeug.</p></fieldset>`;
+};
 const vals = () => Object.fromEntries([...$('#form').elements].filter(e => e.name).map(e => [e.name, e.type === 'checkbox' ? e.checked : e.value]));
 const blank = kind => {
   const d = L.stamp(), odo = odoNow() || null;
@@ -305,6 +340,7 @@ const showErr = m => { const e = $('#ferr'); if (!e) return toast(m); e.textCont
 async function submit() {
   const { kind, rec } = form, f = F[kind], raw = vals(), out = { ...rec };
   for (const [n, l, ty, o = {}] of f.fields(rec)) {
+    if (ty === 'users') { if (people.length) out.users = raw.access ? people.filter(p => raw['u_' + p.id]).map(p => p.id) : null; out.noSensors = raw.noSensors; continue; }
     let v = raw[n];
     if (['int', 'dec', 'money', 'year'].includes(ty)) { v = num(v, ty === 'year' ? 'dec' : ty); if (Number.isNaN(v) || v < 0) return showErr(`Bitte bei „${l}“ eine Zahl eingeben.`); }
     else if (typeof v === 'string') v = v.trim() || null;
@@ -409,7 +445,7 @@ function openFile(f) {
 const fname = s => String(s || 'Fahrzeug').replace(/[^\wäöüÄÖÜß-]+/g, '-');
 const enc = s => new TextEncoder().encode(s);
 async function save(filename, text) { const r = await (await call('temp/' + encodeURIComponent(filename), { method: 'POST', body: text })).json(); download(await sign(r.path)); toast('Download gestartet'); }
-const mark = () => put('settings', 'main', { ...S.settings.main, lastBackup: L.today() });
+const mark = () => role.admin && put('settings', 'main', { ...S.settings.main, lastBackup: L.today() });
 async function zipAll() { download(await sign(`${API}export/Fahrtenbuch-Backup-${L.today()}.zip`)); toast('Download gestartet'); await mark(); }
 
 // Liest CSV, JSON oder ZIP und liefert {data, files}
@@ -446,6 +482,8 @@ async function importData({ data, files, own }) {
     } catch { lost++; f.missing = true; }
     for (const t of ['entries', 'fixed', 'docs']) for (const r of Object.values(data[t])) r.files = r.files.filter(f => !f.missing);
   }
+  // Eine Sicherung darf die heutige Freigabe eines vorhandenen Fahrzeugs nicht ändern
+  if (role.admin) for (const [id, r] of Object.entries(data.vehicles)) if (S.vehicles[id]) r.users = S.vehicles[id].users ?? null;
   await putMany('vehicles', data.vehicles);
   await putEntries(data.entries);
   for (const t of ['fixed', 'reminders', 'docs']) await putMany(t, data[t]);
@@ -476,7 +514,7 @@ const menu = (title, body) => { $('#sheet').innerHTML = `<div class="sh"><h2>${t
 const A = {
   go: d => { location.hash = d.v; }, filter: d => { filter = d.k; limit = 80; render(); }, period: d => { period = d.k; render(); }, morerows: () => { limit += 150; render(); },
   add: () => menu('Eintragen', [['fuel', 'Tanken', 'fuel'], ['wash', 'Autowäsche', 'wash'], ['cost', 'Kosten', 'cost'], ['trip', 'Fahrt', 'trip'], ['fixed', 'Fixkosten', 'fixed'], ['rem', 'Erinnerung', 'rem'], ['doc', 'Dokument', 'doc']].map(([k, n, i]) => `<li><button class="row" data-a="new" data-k="${k}">${icon(i)}<strong>${n}</strong></button></li>`).join('')),
-  vehicles: () => { if (!V()) return; menu('Fahrzeuge', Object.values(S.vehicles).map(v => `<li><button class="row" data-a="pick" data-id="${esc(v.id)}">${icon('wash')}<span><strong>${esc(v.name)}</strong><small>${esc(v.plate || '')}</small></span><span class="amt">${v.id === cur ? 'aktiv' : ''}</span></button></li>`).join('') + `<li><button class="row" data-a="new" data-k="vehicle">${icon('x').replace('<svg', '<svg style="transform:rotate(45deg)"')}<strong>Weiteres Fahrzeug</strong></button></li>`); },
+  vehicles: () => { if (!V()) return; menu('Fahrzeuge', Object.values(S.vehicles).map(v => `<li><button class="row" data-a="pick" data-id="${esc(v.id)}">${icon('wash')}<span><strong>${esc(v.name)}</strong><small>${esc(v.plate || '')}</small></span><span class="amt">${v.id === cur ? 'aktiv' : ''}</span></button></li>`).join('') + (!mayAdd() ? '' : `<li><button class="row" data-a="new" data-k="vehicle">${icon('x').replace('<svg', '<svg style="transform:rotate(45deg)"')}<strong>Weiteres Fahrzeug</strong></button></li>`)); },
   pick: d => { cur = d.id; pref.set('vehicle', cur); $('#sheet').close(); render(); },
   new: d => openForm(d.k, blank(d.k)),
   edit: d => { const r = S[d.t][d.id]; if (r) openForm(kindOf(d.t, r), r); },
@@ -504,6 +542,7 @@ document.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'q') { query = t.value; limit = 80; render(); return; }
   if (!form || !t.name) return;
+  if (t.name === 'access') $('#f-people').hidden = !t.value;
   form.touched.push(t.name); form.warned = form.warned && t.name !== 'odo'; form.big = form.big && !['l', 'tank', 'ft'].includes(t.name);
   if (form.kind === 'fuel' && t.name === 'tank') $('#f-ft').value = (t.value === '2' ? V().fuel2 : V().fuel) || '';
   if (form.kind === 'fuel' && t.name === 'ft' && isAd(2)) $('#f-tank').value = t.value === L.ADBLUE ? '2' : '1';
