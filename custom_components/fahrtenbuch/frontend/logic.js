@@ -3,7 +3,7 @@ const L = {};
 {
 const WASH = 'Wäsche';
 L.WASH = WASH;
-L.CATS = ['Service', 'Reparatur', 'Reifen', WASH, 'Parken', 'Maut & Vignette', 'Versicherung', 'Steuer', '§57a / TÜV', 'Strafe', 'Zubehör', 'Kredit & Leasing', 'Garage & Stellplatz', 'Sonstiges'];
+L.CATS = ['Service', 'Reparatur', 'Reifen', WASH, 'Parken', 'Maut & Vignette', 'Versicherung', 'Steuer', '§57a / TÜV', 'Strafe', 'Zubehör', 'Kredit & Leasing', 'Garage & Stellplatz', 'Kaufpreis', 'Sonstiges'];
 L.GROUPS = ['Kraftstoff', 'Fixkosten', 'Wäsche', 'Sonstiges'];
 L.EV = 'Strom';
 L.FUELS = ['Super 95', 'Super E10', 'Super Plus 98', 'Premium 100', 'Diesel', 'Premium-Diesel', 'Autogas (LPG)', 'Erdgas (CNG)', 'E85', 'Strom', 'AdBlue'];
@@ -124,6 +124,9 @@ L.kmIn = (pts, from = '', to = '9') => {
 };
 
 // Alle Zahlungen eines Fahrzeugs samt fälliger Fixkosten als flache Liste
+// Kaufpreis des Fahrzeugs: eigene Kategorie oder eindeutig benannter Kosteneintrag
+const BUY_CAT = /^\s*(kauf|kaufpreis|autokauf|fahrzeugkauf|anschaffung|anschaffungspreis)\s*$/i, BUY_TITLE = /^\s*(kaufpreis|autokauf|fahrzeugkauf|anschaffungspreis)(\s|$)/i;
+L.isBuy = e => e?.k === 'cost' && !e.income && (BUY_CAT.test(e.cat || '') || BUY_TITLE.test(e.title || ''));
 L.payments = (entries, fixed) => {
   const out = [];
   for (const e of entries) {

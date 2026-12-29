@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import calendar
+import re
 from collections.abc import Iterable, Iterator
 from datetime import date
 from typing import Any
@@ -157,13 +158,32 @@ def tank_state(entries: list[Record], vehicle: Record, tank: int) -> Record | No
     }
 
 
+# Gleiche Regel wie L.isBuy in frontend/logic.js
+_BUY_CAT = re.compile(
+    r"\s*(kauf|kaufpreis|autokauf|fahrzeugkauf|anschaffung|anschaffungspreis)\s*", re.I
+)
+_BUY_TITLE = re.compile(r"\s*(kaufpreis|autokauf|fahrzeugkauf|anschaffungspreis)(\s|$)", re.I)
+
+
+def is_buy(rec: Record) -> bool:
+    """Ist der Eintrag der Kaufpreis des Fahrzeugs?"""
+    return (
+        rec.get("k") == "cost"
+        and not rec.get("income")
+        and bool(
+            _BUY_CAT.fullmatch(str(rec.get("cat") or ""))
+            or _BUY_TITLE.match(str(rec.get("title") or ""))
+        )
+    )
+
+
 def costs(
     entries: Iterable[Record], fixed: Iterable[Record], prefix: str, today: str
 ) -> float:
-    """Kosten eines Monats (JJJJ-MM) oder Jahres (JJJJ) samt Fixkosten."""
+    """Laufende Kosten eines Monats (JJJJ-MM) oder Jahres (JJJJ), ohne Kaufpreis."""
     total = 0.0
     for rec in entries:
-        if not str(rec.get("d") or "").startswith(prefix):
+        if not str(rec.get("d") or "").startswith(prefix) or is_buy(rec):
             continue
         if rec.get("k") == "fuel":
             total += num(rec.get("total"))

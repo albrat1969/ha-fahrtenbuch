@@ -9,6 +9,7 @@ Tank- und Fahrtenbuch als eigene Seite in der Seitenleiste von Home Assistant.
 - Elektroautos mit Akkustand in Prozent und kWh sowie Reichweite
 - Kilometerstand, Tank- oder Akkustand und Reichweite direkt aus dem Auto, zum Beispiel über die [Škoda-Integration](https://www.home-assistant.io/integrations/skoda/) von Home Assistant
 - Fahrten von Hand oder automatisch über Bluetooth/Android Auto und den Standort des Handys
+- Statistik wahlweise mit oder ohne Kaufpreis des Fahrzeugs
 - Karte mit der gefahrenen Strecke bei automatisch erkannten Fahrten
 - Zugriff je Fahrzeug für ausgewählte Benutzer von Home Assistant
 - Erinnerungen nach Datum oder Kilometerstand als Benachrichtigung am Handy

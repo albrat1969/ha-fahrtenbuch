@@ -65,6 +65,9 @@ const V = () => S.vehicles[cur];
 const mayAdd = () => role.admin || !role.adminOnly;
 const isAd = tank => tank === 2 && V()?.fuel2 === L.ADBLUE;
 const unit = (tank = 1) => ((tank === 2 ? V()?.fuel2 : V()?.fuel) === 'Strom' ? 'kWh' : (tank === 2 ? V()?.fuel2 : V()?.fuel) === 'Erdgas (CNG)' ? 'kg' : 'l');
+// Der Kaufpreis zählt nur in der Statistik mit, und nur wenn er dort eingeschaltet ist
+let withBuy = pref.get('withBuy') === '1';
+const costsOf = es => L.payments(es, ofV('fixed')).filter(p => !L.isBuy(p.e) || view === 'statistik' && withBuy);
 const odoNow = () => L.lastOdo(E(), V());
 
 async function connect() {
@@ -129,7 +132,7 @@ function tanks() {
 }
 const PAGES = {
   uebersicht() {
-    const es = E(), cons = L.consumption(es), now = L.today(), pay = L.payments(es, ofV('fixed')), odo = odoNow();
+    const es = E(), cons = L.consumption(es), now = L.today(), pay = costsOf(es), odo = odoNow();
     const inM = m => pay.filter(p => p.d.slice(0, 7) === m).reduce((s, p) => s + p.amount, 0);
     const fuels = es.filter(e => e.k === 'fuel').sort(L.byDate), avg = L.average(cons, 1), lastC = fuels.map(f => cons[f.id]).filter(c => c?.tank === 1).pop(), lp = fuels.filter(f => f.ppl && f.ft !== L.ADBLUE).pop();
     const rem = ofV('reminders').filter(r => !r.done).map(r => [r, L.remState(r, odo)]).filter(([, s]) => s.s !== 'ok');
@@ -158,17 +161,19 @@ const PAGES = {
       ${out ? out + '</ul>' : `<p class="empty">${q || filter !== 'all' ? 'Dazu gibt es keine Einträge.' : 'Noch keine Einträge.'}</p>`}${list.length > limit ? '<div class="btns"><button class="btn alt" data-a="morerows">Weitere anzeigen</button></div>' : ''}</div>`;
   },
   statistik() {
-    const es = E(), [from, to] = range(), pay = L.payments(es, ofV('fixed')).filter(p => p.d >= from && p.d <= to), cons = L.consumption(es);
+    const es = E(), [from, to] = range(), pay = costsOf(es).filter(p => p.d >= from && p.d <= to), cons = L.consumption(es);
     const total = pay.reduce((s, p) => s + p.amount, 0), km = L.kmIn(L.odoPoints(es, V()), from, to), fuel = pay.filter(p => p.cat === 'Kraftstoff').reduce((s, p) => s + p.amount, 0);
     const cats = {}; for (const p of pay) cats[p.cat] = (cats[p.cat] || 0) + p.amount;
     const sorted = Object.entries(cats).sort((a, b) => b[1] - a[1]), max = Math.max(1, ...sorted.map(c => c[1]));
     const trips = es.filter(e => e.k === 'trip' && e.d >= from && e.d <= to), tk = {}; for (const t of trips) tk[t.purpose] = (tk[t.purpose] || 0) + (t.km || 0);
     const fills = es.filter(e => e.k === 'fuel' && e.ft !== L.ADBLUE && e.d >= from && e.d <= to), cs = Object.values(cons).filter(c => c.tank === 1 && c.d >= from && c.d <= to).map(c => c.per100);
     const years = [...new Set(es.map(e => e.d.slice(0, 4)))].sort().reverse(), first = pay.reduce((m, p) => p.d < m ? p.d : m, L.today()), end = to < L.today() ? to : L.today(), start = from > first ? from : first;
+    const buys = es.filter(L.isBuy).sort(L.byDate), sum = buys.reduce((s, e) => s + (e.amount || 0), 0), inside = buys.some(e => e.d >= from && e.d <= to);
+    const buy = buys.length ? `<label class="chk"><input id="withbuy" type="checkbox" ${withBuy ? 'checked' : ''}>Kaufpreis einrechnen (${eur(sum)})</label>${withBuy && !inside ? `<p class="note">Der Kauf vom ${dt(buys[0].d)} liegt nicht in diesem Zeitraum. Unter „Gesamt“ zählt er mit.</p>` : ''}` : '<p class="note"><button class="link" data-a="new" data-k="buy">Kaufpreis eintragen</button>, wenn du ihn in der Statistik einrechnen möchtest.</p>';
     const months = Math.max(1, (+end.slice(0, 4) - +start.slice(0, 4)) * 12 + +end.slice(5, 7) - +start.slice(5, 7) + 1);
     return `<div class="in plain"><h2>Statistik</h2><div class="chips">${[['12', '12 Monate'], ['all', 'Gesamt'], ...years.map(y => [y, y])].map(([k, n]) => `<button data-a="period" data-k="${k}" aria-pressed="${period === k}">${n}</button>`).join('')}</div>
-      <p class="big">${eur(total)}</p><p class="note">${km ? `${fmt(km)} km gefahren, ` : ''}im Schnitt ${eur(total / months)} im Monat</p>
-      <dl class="kpis">${kpi('Kosten je km', km ? fmt(total / km * 100, 1) : '–', km ? 'Cent, alles eingerechnet' : 'ab 2 km-Ständen')}${kpi('Sprit je 100 km', km ? eur(fuel / km * 100) : '–', `${fills.length} × getankt`)}${kpi('Verbrauch', fmt(L.average(cons, 1, from, to), 1), cs.length ? `${fmt(Math.min(...cs), 1)} bis ${fmt(Math.max(...cs), 1)} ${unit()}` : '')}</dl>
+      ${buy}<p class="big">${eur(total)}</p><p class="note">${km ? `${fmt(km)} km gefahren, ` : ''}im Schnitt ${eur(total / months)} im Monat</p>
+      <dl class="kpis">${kpi('Kosten je km', km ? fmt(total / km * 100, 1) : '–', km ? buys.length ? withBuy && inside ? 'Cent, mit Kaufpreis' : 'Cent, ohne Kaufpreis' : 'Cent, alles eingerechnet' : 'ab 2 km-Ständen')}${kpi('Sprit je 100 km', km ? eur(fuel / km * 100) : '–', `${fills.length} × getankt`)}${kpi('Verbrauch', fmt(L.average(cons, 1, from, to), 1), cs.length ? `${fmt(Math.min(...cs), 1)} bis ${fmt(Math.max(...cs), 1)} ${unit()}` : '')}</dl>
       ${V().fuel2 && L.average(cons, 2, from, to) ? `<p class="note">Zweiter Tank (${esc(V().fuel2)}): Ø ${usage(L.average(cons, 2, from, to), 2)}</p>` : ''}
       ${sorted.length ? `<h2>Wofür das Geld weggeht</h2><div class="bars">${sorted.map(([c, a]) => `<div><span>${esc(c)}</span><b>${eur(a)}</b><i style="width:${Math.max(0, a) / max * 100}%"></i></div>`).join('')}</div><h2>Kosten je Monat</h2>${chartBox('months')}` : '<p class="empty">In diesem Zeitraum gibt es keine Kosten.</p>'}
       ${cs.length > 1 ? `<h2>Verbrauch in ${unit()}/100 km</h2>${chartBox('cons')}` : ''}${fills.filter(f => f.ppl).length > 1 ? `<h2>Preis je ${unit()} in Euro</h2>${chartBox('price')}` : ''}
@@ -230,7 +235,7 @@ function draw(el) {
   const l = 44, r = 8, t = 10, b = 26, w = W - l - r, h = H - t - b, tip = el.nextElementSibling;
   let s = '', hits = [];
   if (id === 'months') {
-    const pay = L.payments(es, ofV('fixed')).filter(p => p.amount > 0 && p.d >= from && p.d <= to); if (!pay.length) return;
+    const pay = costsOf(es).filter(p => p.amount > 0 && p.d >= from && p.d <= to); if (!pay.length) return;
     let ms = []; const last = (to < L.today() ? to : L.today()).slice(0, 7), first = pay.reduce((m, p) => p.d < m ? p.d : m, '9').slice(0, 7), yearly = +last.slice(0, 4) - +first.slice(0, 4) > 2;
     if (yearly) for (let y = +first.slice(0, 4); y <= +last.slice(0, 4); y++) ms.push(String(y)); else for (let m = first; m <= last; m = L.addMonths(m + '-01', 1).slice(0, 7)) ms.push(m);
     const data = ms.map(m => L.GROUPS.map(g => pay.filter(p => p.group === g && p.d.startsWith(m)).reduce((a, p) => a + p.amount, 0))), max = Math.max(...data.map(d => d.reduce((a, x) => a + x, 0))), st = nice(max), top = Math.ceil(max / st) * st, bw = w / ms.length, B = Math.min(30, bw * .68);
@@ -265,7 +270,7 @@ const F = {
   wash: { t: 'entries', title: 'Autowäsche', files: 'Beleg', fields: () => [['d', 'Datum und Uhrzeit', 'dt'], ['amount', 'Betrag in €', 'money', { half: 1, req: 1 }], ['title', 'Art der Wäsche', 'text', { half: 1, list: ['Waschstraße', 'SB-Wäsche', 'Handwäsche', 'Innenreinigung'] }], ['odo', 'Kilometerstand', 'int', { opt: 1 }], ['note', 'Notiz', 'area']] },
   cost: { t: 'entries', title: 'Kosten', files: 'Rechnung', fields: r => [['d', 'Datum und Uhrzeit', 'dt'], ['title', 'Wofür?', 'text', { ph: 'z. B. Ölwechsel' }], ['amount', 'Betrag in €', 'money', { half: 1, req: 1 }], ['cat', 'Kategorie', 'sel', { half: 1, o: catList(r.cat) }], ['ncat', 'Eigene Kategorie', 'text', { opt: 1 }], ['odo', 'Kilometerstand', 'int', { opt: 1 }], ['income', 'Das ist eine Einnahme (z. B. Rückerstattung)', 'chk'], ['note', 'Notiz', 'area']] },
   trip: { t: 'entries', title: 'Fahrt', files: 'Beleg', fields: () => [['purpose', 'Art der Fahrt', 'sel', { o: Object.entries(L.PURPOSE) }], ['d', 'Beginn', 'dt', { half: 1 }], ['end', 'Ende', 'dt', { half: 1 }], ['odo0', 'km-Stand Beginn', 'int', { half: 1 }], ['odo1', 'km-Stand Ende', 'int', { half: 1 }], ['km', 'Strecke in km', 'dec', { dg: 1, hint: 'wird aus den km-Ständen berechnet; beides leer lassen, wenn die Fahrt gerade erst beginnt' }], ['from', 'Von', 'text', { half: 1, list: places() }], ['to', 'Nach', 'text', { half: 1, list: places() }], ['title', 'Zweck oder besuchter Kunde', 'text'], ['note', 'Notiz', 'area']] },
-  fixed: { t: 'fixed', title: 'Fixkosten', files: 'Vertrag oder Rechnung', fields: r => [['title', 'Bezeichnung', 'text', { req: 1, ph: 'z. B. Versicherung' }], ['amount', 'Betrag in €', 'money', { half: 1, req: 1 }], ['every', 'Zahlung', 'sel', { half: 1, o: Object.entries(EVERY) }], ['cat', 'Kategorie', 'sel', { o: catList(r.cat).filter(c => c !== WASH) }], ['start', 'Erste Zahlung', 'date', { half: 1, req: 1 }], ['end', 'Letzte Zahlung', 'date', { half: 1, opt: 1 }], ...(r.id ? [['change', 'Neuer Betrag gilt ab', 'date', { hint: 'nur bei einer Preisänderung ausfüllen; frühere Monate behalten den alten Betrag' }]] : []), ['note', 'Notiz', 'area']] },
+  fixed: { t: 'fixed', title: 'Fixkosten', files: 'Vertrag oder Rechnung', fields: r => [['title', 'Bezeichnung', 'text', { req: 1, ph: 'z. B. Versicherung' }], ['amount', 'Betrag in €', 'money', { half: 1, req: 1 }], ['every', 'Zahlung', 'sel', { half: 1, o: Object.entries(EVERY) }], ['cat', 'Kategorie', 'sel', { o: catList(r.cat).filter(c => c !== WASH && c !== 'Kaufpreis') }], ['start', 'Erste Zahlung', 'date', { half: 1, req: 1 }], ['end', 'Letzte Zahlung', 'date', { half: 1, opt: 1 }], ...(r.id ? [['change', 'Neuer Betrag gilt ab', 'date', { hint: 'nur bei einer Preisänderung ausfüllen; frühere Monate behalten den alten Betrag' }]] : []), ['note', 'Notiz', 'area']] },
   rem: { t: 'reminders', title: 'Erinnerung', fields: () => [['title', 'Woran erinnern?', 'text', { req: 1, ph: 'z. B. Pickerl' }], ['date', 'Fällig am', 'date', { half: 1 }], ['odo', 'oder bei km-Stand', 'int', { half: 1, hint: '' }], ['repM', 'Wiederholen nach Monaten', 'int', { half: 1, opt: 1 }], ['repKm', 'Wiederholen nach km', 'int', { half: 1, opt: 1 }], ['lead', 'Tage vorher anzeigen', 'int', { half: 1 }], ['leadKm', 'km vorher anzeigen', 'int', { half: 1 }], ['note', 'Notiz', 'area']] },
   doc: { t: 'docs', title: 'Dokument', files: 'Datei oder Foto', fields: () => [['title', 'Bezeichnung', 'text', { req: 1, ph: 'z. B. Zulassungsschein' }], ['cat', 'Art', 'sel', { half: 1, o: ['Zulassung', 'Versicherung', 'Prüfgutachten', 'Kaufvertrag', 'Leasing & Kredit', 'Garantie', 'Service', 'Sonstiges'] }], ['until', 'Gültig bis', 'date', { half: 1, opt: 1 }], ['note', 'Notiz', 'area']] },
   vehicle: { t: 'vehicles', title: 'Fahrzeug', fields: r => [['name', 'Name', 'text', { req: 1, half: 1, ph: 'z. B. Golf' }], ['plate', 'Kennzeichen', 'text', { half: 1 }], ['fuel', 'Kraftstoff', 'sel', { half: 1, o: L.FUELS.filter(f => f !== L.ADBLUE) }], ['fuel2', 'Zweiter Tank', 'sel', { half: 1, o: [['', 'keiner'], ...L.FUELS] }], ['odo', 'Kilometerstand', 'int', { half: 1, hint: 'beim Anlegen' }], ['tankSize', 'Tank- oder Akkugröße', 'dec', { half: 1, dg: 1, hint: 'in Litern, bei Strom in kWh' }], ['tankSize2', 'Größe zweiter Tank', 'dec', { half: 1, dg: 1, hint: 'z. B. AdBlue, in Litern' }], ['make', 'Marke', 'text', { half: 1 }], ['model', 'Modell', 'text', { half: 1 }], ['year', 'Baujahr', 'year', { half: 1 }], ['vin', 'Fahrgestellnummer', 'text', { half: 1 }], ['note', 'Notiz', 'area'],
@@ -347,7 +352,7 @@ const accessField = rec => {
 const vals = () => Object.fromEntries([...$('#form').elements].filter(e => e.name).map(e => [e.name, e.type === 'checkbox' ? e.checked : e.value]));
 const blank = kind => {
   const d = L.stamp(), odo = odoNow() || null;
-  return { fuel: { k: 'fuel', v: cur, d, full: true, tank: 1, ft: V()?.fuel, odo: V()?.odoEntity && V().live?.odo ? Math.round(V().live.odo) : null }, wash: { k: 'cost', v: cur, d, cat: WASH }, cost: { k: 'cost', v: cur, d, cat: 'Service' }, trip: { k: 'trip', v: cur, d, purpose: pref.get('purpose') || 'private', odo0: odo }, fixed: { v: cur, every: 1, cat: 'Versicherung', start: L.today().slice(0, 8) + '01' }, rem: { v: cur, lead: 14, leadKm: 500 }, doc: { v: cur, cat: 'Zulassung' }, vehicle: { fuel: 'Super 95' } }[kind];
+  return { fuel: { k: 'fuel', v: cur, d, full: true, tank: 1, ft: V()?.fuel, odo: V()?.odoEntity && V().live?.odo ? Math.round(V().live.odo) : null }, wash: { k: 'cost', v: cur, d, cat: WASH }, cost: { k: 'cost', v: cur, d, cat: 'Service' }, buy: { k: 'cost', v: cur, d, title: 'Kaufpreis', cat: 'Kaufpreis' }, trip: { k: 'trip', v: cur, d, purpose: pref.get('purpose') || 'private', odo0: odo }, fixed: { v: cur, every: 1, cat: 'Versicherung', start: L.today().slice(0, 8) + '01' }, rem: { v: cur, lead: 14, leadKm: 500 }, doc: { v: cur, cat: 'Zulassung' }, vehicle: { fuel: 'Super 95' } }[kind];
 };
 const showErr = m => { const e = $('#ferr'); if (!e) return toast(m); e.textContent = m; e.hidden = !m; if (m) e.scrollIntoView({ block: 'nearest' }); };
 
@@ -530,7 +535,7 @@ const A = {
   add: () => menu('Eintragen', [['fuel', 'Tanken', 'fuel'], ['wash', 'Autowäsche', 'wash'], ['cost', 'Kosten', 'cost'], ['trip', 'Fahrt', 'trip'], ['fixed', 'Fixkosten', 'fixed'], ['rem', 'Erinnerung', 'rem'], ['doc', 'Dokument', 'doc']].map(([k, n, i]) => `<li><button class="row" data-a="new" data-k="${k}">${icon(i)}<strong>${n}</strong></button></li>`).join('')),
   vehicles: () => { if (!V()) return; menu('Fahrzeuge', Object.values(S.vehicles).map(v => `<li><button class="row" data-a="pick" data-id="${esc(v.id)}">${icon('wash')}<span><strong>${esc(v.name)}</strong><small>${esc(v.plate || '')}</small></span><span class="amt">${v.id === cur ? 'aktiv' : ''}</span></button></li>`).join('') + (!mayAdd() ? '' : `<li><button class="row" data-a="new" data-k="vehicle">${icon('x').replace('<svg', '<svg style="transform:rotate(45deg)"')}<strong>Weiteres Fahrzeug</strong></button></li>`)); },
   pick: d => { cur = d.id; pref.set('vehicle', cur); $('#sheet').close(); render(); },
-  new: d => openForm(d.k, blank(d.k)),
+  new: d => openForm(d.k === 'buy' ? 'cost' : d.k, blank(d.k)),
   edit: d => { const r = S[d.t][d.id]; if (r) openForm(kindOf(d.t, r), r); },
   endtrip: d => { const r = S.entries[d.id]; openForm('trip', { ...r, end: L.stamp(), km: r.autoKm ? Math.round(r.autoKm * 10) / 10 : null }); $('#f-odo1')?.focus(); },
   close: () => form ? closeForm() : $('#sheet').close(), closeask: () => $('#ask').close(), del: remove,
@@ -573,6 +578,7 @@ document.addEventListener('change', async e => {
   try {
     if (t.id === 'up') await addFiles(t);
     if (t.id === 'imp' && t.files[0]) { const f = t.files[0], b = new Uint8Array(await f.arrayBuffer()); t.value = ''; await importData(decode(f.name, b)); }
+    if (t.id === 'withbuy') { withBuy = t.checked; pref.set('withBuy', withBuy ? '1' : '0'); render(); }
     if (t.dataset.notify) { const s = new Set(S.settings.main?.notify); t.checked ? s.add(t.dataset.notify) : s.delete(t.dataset.notify); await put('settings', 'main', { ...S.settings.main, notify: [...s] }); }
     if (t.id === 'auto') await put('settings', 'main', { ...S.settings.main, auto: t.checked });
   } catch (x) { toast(say(x)); }
