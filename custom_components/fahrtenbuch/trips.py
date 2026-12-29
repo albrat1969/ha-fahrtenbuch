@@ -37,11 +37,14 @@ def connected(state: State | None, device: str | None) -> bool | None:
     """Ist das Handy mit dem Auto verbunden? None heißt unbekannt."""
     if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
         return None
+    # Android Auto meldet nur an oder aus; ein Bluetooth-Name spielt dort keine Rolle
+    if state.state in ("on", "off"):
+        return state.state == "on"
     if device:
         listed = state.attributes.get("connected_paired_devices")
         haystack = listed if isinstance(listed, (list, tuple)) else [state.state]
         return any(device.lower() in str(item).lower() for item in haystack)
-    return state.state in ("on", "connected", "true")
+    return state.state in ("connected", "true")
 
 
 def _now() -> str:
