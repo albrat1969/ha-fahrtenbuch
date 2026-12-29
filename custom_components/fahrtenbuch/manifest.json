@@ -1,0 +1,14 @@
+{
+  "domain": "fahrtenbuch",
+  "name": "Fahrtenbuch",
+  "after_dependencies": ["google_drive"],
+  "codeowners": ["@albrat1969"],
+  "config_flow": true,
+  "dependencies": ["frontend", "http", "panel_custom", "websocket_api", "zone"],
+  "documentation": "https://github.com/albrat1969/ha-fahrtenbuch",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/albrat1969/ha-fahrtenbuch/issues",
+  "single_config_entry": true,
+  "version": "1.0.0"
+}

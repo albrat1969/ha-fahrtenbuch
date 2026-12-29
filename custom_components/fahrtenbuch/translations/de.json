@@ -1,0 +1,60 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Fahrtenbuch",
+        "description": "Fügt der Seitenleiste eine Seite für Tanken, Kosten, Fahrten und Belege hinzu.",
+        "data": {
+          "admin_only": "Nur für Administratoren"
+        },
+        "data_description": {
+          "admin_only": "Nur Administratoren können die Seite öffnen und die Daten lesen."
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Bereits eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Fahrtenbuch",
+        "data": {
+          "admin_only": "Nur für Administratoren"
+        },
+        "data_description": {
+          "admin_only": "Nur Administratoren können die Seite öffnen und die Daten lesen."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "odometer": {
+        "name": "Kilometerstand"
+      },
+      "average_consumption": {
+        "name": "Durchschnittsverbrauch"
+      },
+      "last_consumption": {
+        "name": "Letzter Verbrauch"
+      },
+      "last_price": {
+        "name": "Letzter Spritpreis"
+      },
+      "costs_month": {
+        "name": "Kosten diesen Monat"
+      },
+      "costs_year": {
+        "name": "Kosten dieses Jahr"
+      },
+      "next_reminder": {
+        "name": "Nächste Erinnerung"
+      },
+      "due_reminders": {
+        "name": "Fällige Erinnerungen"
+      }
+    }
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Fahrtenbuch",
+        "description": "Adds a page for fuel, costs, trips and receipts to the sidebar.",
+        "data": {
+          "admin_only": "Administrators only"
+        },
+        "data_description": {
+          "admin_only": "Only administrators can open the page and read the data."
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Fahrtenbuch",
+        "data": {
+          "admin_only": "Administrators only"
+        },
+        "data_description": {
+          "admin_only": "Only administrators can open the page and read the data."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "odometer": {
+        "name": "Odometer"
+      },
+      "average_consumption": {
+        "name": "Average consumption"
+      },
+      "last_consumption": {
+        "name": "Last consumption"
+      },
+      "last_price": {
+        "name": "Last fuel price"
+      },
+      "costs_month": {
+        "name": "Costs this month"
+      },
+      "costs_year": {
+        "name": "Costs this year"
+      },
+      "next_reminder": {
+        "name": "Next reminder"
+      },
+      "due_reminders": {
+        "name": "Due reminders"
+      }
+    }
+  }
+}

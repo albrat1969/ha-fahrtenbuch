@@ -1,0 +1,30 @@
+{
+  "entity": {
+    "sensor": {
+      "odometer": {
+        "default": "mdi:counter"
+      },
+      "average_consumption": {
+        "default": "mdi:gas-station"
+      },
+      "last_consumption": {
+        "default": "mdi:gas-station-outline"
+      },
+      "last_price": {
+        "default": "mdi:cash"
+      },
+      "costs_month": {
+        "default": "mdi:calendar-month"
+      },
+      "costs_year": {
+        "default": "mdi:calendar"
+      },
+      "next_reminder": {
+        "default": "mdi:bell-outline"
+      },
+      "due_reminders": {
+        "default": "mdi:bell-alert-outline"
+      }
+    }
+  }
+}

@@ -1,0 +1,135 @@
+"""Rechenlogik für die Sensoren. Entspricht frontend/logic.js."""
+
+from __future__ import annotations
+
+import calendar
+from collections.abc import Iterable, Iterator
+from datetime import date
+from typing import Any
+
+type Record = dict[str, Any]
+
+
+def num(value: Any) -> float:
+    """Zahl oder 0, damit ein kaputter Eintrag keinen Sensor lahmlegt."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0
+    return value
+
+
+def _key(rec: Record) -> tuple[str, float]:
+    return (str(rec.get("d") or ""), num(rec.get("odo")))
+
+
+def add_months(day: str, months: int) -> str:
+    """Monate addieren, am Monatsende auf den letzten Tag begrenzt."""
+    year, month, dom = (int(x) for x in day[:10].split("-"))
+    total = year * 12 + month - 1 + months
+    year, month = divmod(total, 12)
+    dom = min(dom, calendar.monthrange(year, month + 1)[1])
+    return f"{year:04d}-{month + 1:02d}-{dom:02d}"
+
+
+def fixed_dates(rec: Record, until: str) -> Iterator[str]:
+    """Alle Fälligkeiten eines Fixkosten-Postens bis zum Stichtag."""
+    start = rec.get("start")
+    if not isinstance(start, str) or len(start) < 10:
+        return
+    end = rec.get("end")
+    last = min(end, until) if end else until
+    step = int(num(rec.get("every"))) or 1
+    for i in range(1200):
+        day = add_months(start, i * step)
+        if day > last:
+            return
+        yield day
+
+
+def last_odo(entries: Iterable[Record], vehicle: Record) -> float:
+    """Höchster bekannter Kilometerstand."""
+    best = num(vehicle.get("odo"))
+    for rec in entries:
+        for field in ("odo0", "odo1") if rec.get("k") == "trip" else ("odo",):
+            best = max(best, num(rec.get(field)))
+    return best
+
+
+def consumption(entries: Iterable[Record], tank: int = 1) -> list[dict[str, float]]:
+    """Verbrauch von Volltankung zu Volltankung."""
+    fills = sorted(
+        (
+            rec
+            for rec in entries
+            if rec.get("k") == "fuel"
+            and (num(rec.get("tank")) or 1) == tank
+            and num(rec.get("odo")) > 0
+            and num(rec.get("l")) > 0
+        ),
+        key=_key,
+    )
+    out: list[dict[str, float]] = []
+    last: Record | None = None
+    litres = 0.0
+    broken = False
+    for rec in fills:
+        litres += rec["l"]
+        if rec.get("missed"):
+            broken = True
+        if not rec.get("full"):
+            continue
+        if last and not broken and rec["odo"] > last["odo"]:
+            km = rec["odo"] - last["odo"]
+            out.append({"km": km, "l": litres, "per100": litres / km * 100})
+        last, litres, broken = rec, 0.0, False
+    return out
+
+
+def average(cons: list[dict[str, float]]) -> float | None:
+    """Durchschnitt über alle gültigen Abschnitte."""
+    km = sum(c["km"] for c in cons)
+    return sum(c["l"] for c in cons) / km * 100 if km else None
+
+
+def costs(
+    entries: Iterable[Record], fixed: Iterable[Record], prefix: str, today: str
+) -> float:
+    """Kosten eines Monats (JJJJ-MM) oder Jahres (JJJJ) samt Fixkosten."""
+    total = 0.0
+    for rec in entries:
+        if not str(rec.get("d") or "").startswith(prefix):
+            continue
+        if rec.get("k") == "fuel":
+            total += num(rec.get("total"))
+        elif rec.get("k") == "cost":
+            amount = num(rec.get("amount"))
+            total += -amount if rec.get("income") else amount
+    for rec in fixed:
+        total += num(rec.get("amount")) * sum(
+            day.startswith(prefix) for day in fixed_dates(rec, today)
+        )
+    return round(total, 2)
+
+
+def last_price(entries: Iterable[Record]) -> float | None:
+    """Zuletzt bezahlter Preis je Einheit."""
+    fills = [r for r in entries if r.get("k") == "fuel" and num(r.get("ppl")) > 0]
+    return max(fills, key=_key)["ppl"] if fills else None
+
+
+def reminder_state(rec: Record, odo: float, today: str) -> dict[str, Any]:
+    """Status einer Erinnerung: done, late, soon oder ok."""
+    days = None
+    if rec.get("date"):
+        try:
+            due = date.fromisoformat(str(rec["date"])[:10])
+        except ValueError:
+            due = None
+        if due:
+            days = (due - date.fromisoformat(today)).days
+    km = num(rec.get("odo")) - odo if num(rec.get("odo")) else None
+    lead = 14 if rec.get("lead") is None else num(rec["lead"])
+    lead_km = 500 if rec.get("leadKm") is None else num(rec["leadKm"])
+    late = (days is not None and days < 0) or (km is not None and km < 0)
+    soon = (days is not None and days <= lead) or (km is not None and km <= lead_km)
+    state = "done" if rec.get("done") else "late" if late else "soon" if soon else "ok"
+    return {"days": days, "km": km, "state": state}
